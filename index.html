@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f1ec">
+  <title>余音</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23181818'/%3E%3Cpath d='M18 32h6l4-10 8 20 4-10h6' fill='none' stroke='%23f4f0e8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='48' cy='18' r='4' fill='%23d95b43'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="stage">
+    <div class="phone" id="phone">
+      <div class="splash" id="splash">
+        <div class="splash-inner">
+          <div class="splash-emblem">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle cx="60" cy="60" r="46" fill="none" stroke="currentColor" stroke-width="1"/>
+              <path d="M28 62h10l6-18 10 34 8-26 5 10h25" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="88" cy="35" r="3.5" fill="var(--accent)"/>
+            </svg>
+          </div>
+          <div class="splash-name">余音</div>
+          <div class="splash-rule"></div>
+        </div>
+      </div>
+
+      <main class="home" id="homeScreen">
+        <header class="home-head">
+          <div class="brand">
+            <span class="brand-seal"></span>
+            <span>余音</span>
+          </div>
+          <button class="round-button" id="quickTheme" type="button" aria-label="切换主题">
+            <span class="theme-icon" id="quickThemeIcon"></span>
+          </button>
+        </header>
+
+        <section class="home-hero" aria-label="现在">
+          <div class="home-date" id="homeDate"></div>
+          <div class="home-time" id="homeTime">00:00</div>
+        </section>
+
+        <nav class="app-grid" aria-label="应用">
+          <button class="app" data-open="chat" type="button">
+            <span class="app-tile tile-ink">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <path d="M18 24.5h44a6.5 6.5 0 0 1 6.5 6.5v20a6.5 6.5 0 0 1-6.5 6.5H39L27.5 67v-9.5H18a6.5 6.5 0 0 1-6.5-6.5V31a6.5 6.5 0 0 1 6.5-6.5Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>
+                <path d="M26 38h28M26 46h18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+                <circle cx="59" cy="23" r="5.2" fill="var(--accent)"/>
+              </svg>
+            </span>
+            <span class="app-label">对话</span>
+          </button>
+
+          <button class="app" data-open="cards" type="button">
+            <span class="app-tile tile-paper">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <rect x="17" y="27" width="42" height="34" rx="4" fill="none" stroke="currentColor" stroke-width="2.1" transform="rotate(-5 38 44)"/>
+                <rect x="24" y="20" width="40" height="34" rx="4" fill="none" stroke="currentColor" stroke-width="2.1"/>
+                <path d="M32 31h24M32 39h17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+                <rect x="49" y="48" width="8" height="11" rx="1" fill="var(--accent)"/>
+              </svg>
+            </span>
+            <span class="app-label">字卡</span>
+          </button>
+
+          <button class="app" data-open="profile" type="button">
+            <span class="app-tile tile-stone">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <circle cx="40" cy="32" r="12.5" fill="none" stroke="currentColor" stroke-width="2.1"/>
+                <path d="M18 65c2.4-13 10.2-19.5 22-19.5S59.6 52 62 65" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+                <path d="M51 17.5a19 19 0 0 1 9.5 13.5" fill="none" stroke="var(--accent)" stroke-width="2.1" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="app-label">人物</span>
+          </button>
+
+          <button class="app" data-open="settings" type="button">
+            <span class="app-tile tile-line">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <path d="M22 25h36M22 40h36M22 55h36" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+                <circle cx="34" cy="25" r="4.2" fill="var(--surface)" stroke="currentColor" stroke-width="2.1"/>
+                <circle cx="51" cy="40" r="4.2" fill="var(--accent)" stroke="var(--accent)" stroke-width="2.1"/>
+                <circle cx="40" cy="55" r="4.2" fill="var(--surface)" stroke="currentColor" stroke-width="2.1"/>
+              </svg>
+            </span>
+            <span class="app-label">设置</span>
+          </button>
+        </nav>
+
+        <div class="home-mark" aria-hidden="true">余</div>
+        <div class="home-foot">
+          <span class="home-foot-line"></span>
+          <span class="home-foot-dot"></span>
+        </div>
+      </main>
+
+      <section class="app-screen" id="screen-chat" aria-label="对话">
+        <header class="app-header chat-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="chat-identity" id="chatIdentity"></div>
+          <button class="icon-button" id="chatMenuBtn" type="button" aria-label="更多">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+          </button>
+        </header>
+
+        <div class="chat-wall" id="chatWall">
+          <div class="chat-scroll" id="chatMessages"></div>
+        </div>
+
+        <form class="composer" id="composer">
+          <div class="composer-field">
+            <textarea id="chatInput" rows="1" placeholder="说点什么" autocomplete="off" enterkeyhint="send"></textarea>
+            <button class="send-button" id="sendBtn" type="submit" aria-label="发送">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3.5-5.5L5 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+          <button class="talk-button" id="talkBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2-5 3.5 10 2.5-6 1.5 3H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>说话</span>
+          </button>
+        </form>
+      </section>
+
+      <section class="app-screen" id="screen-cards" aria-label="字卡">
+        <header class="app-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h1 class="app-title">字卡</h1>
+          <div class="header-actions">
+            <button class="icon-button" id="cardAddBtn" type="button" aria-label="添加字卡">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+            <button class="icon-button" id="cardMoreBtn" type="button" aria-label="更多">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="cards-body">
+          <label class="search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input id="cardSearch" type="search" placeholder="搜索字卡" autocomplete="off">
+          </label>
+
+          <div class="chips" id="cardChips"></div>
+
+          <div class="cards-toolbar">
+            <span class="cards-count" id="cardCount"></span>
+            <div class="toolbar-actions">
+              <select id="cardSort" class="quiet-select" aria-label="排序">
+                <option value="new">最新</option>
+                <option value="old">最早</option>
+                <option value="length">字数</option>
+              </select>
+              <button class="text-button" id="manageBtn" type="button">管理</button>
+            </div>
+          </div>
+
+          <div class="card-list" id="cardList"></div>
+        </div>
+
+        <div class="bulk-bar" id="bulkBar" hidden>
+          <span id="bulkCount"></span>
+          <div class="bulk-actions">
+            <button class="text-button" data-bulk="move" type="button">移动</button>
+            <button class="text-button" data-bulk="block" type="button">屏蔽</button>
+            <button class="text-button danger" data-bulk="delete" type="button">删除</button>
+            <button class="text-button" data-bulk="cancel" type="button">取消</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="app-screen" id="screen-profile" aria-label="人物">
+        <header class="app-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h1 class="app-title">人物</h1>
+          <span class="header-spacer"></span>
+        </header>
+        <div class="profile-body" id="profileBody"></div>
+      </section>
+
+      <section class="app-screen" id="screen-settings" aria-label="设置">
+        <header class="app-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h1 class="app-title">设置</h1>
+          <span class="header-spacer"></span>
+        </header>
+        <div class="settings-body" id="settingsBody"></div>
+      </section>
+
+      <div class="modal-root" id="modalRoot"></div>
+      <div class="toast" id="toast" role="status"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

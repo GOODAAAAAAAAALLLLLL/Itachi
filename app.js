@@ -1,0 +1,2578 @@
+'use strict';
+
+const DEFAULT_FONT = '"Songti SC", "STSong", "SimSun", "Noto Serif SC", serif';
+const DB_NAME = 'yuyin-private';
+const DB_STORE = 'state';
+const DB_KEY = 'app';
+const LS_KEY = 'yuyin-private-state';
+const APP_VERSION = 1;
+
+const BUILTIN_SOUNDS = [
+  { id: 'soft', name: '轻响', kind: 'tone', freq: 520, type: 'sine', duration: 0.075, gain: 0.045 },
+  { id: 'drop', name: '水滴', kind: 'tone', freq: 880, type: 'sine', duration: 0.14, gain: 0.035, drop: true },
+  { id: 'wood', name: '木', kind: 'tone', freq: 230, type: 'triangle', duration: 0.09, gain: 0.05 },
+];
+
+const ICONS = {
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3.5-5.5L5 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M8 7l.7 12h6.6L16 7M10 10.5v5M14 10.5v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 3.5-.8L19 7.7 16.3 5 5.8 15.5 5 19ZM14.8 6.5l2.7 2.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h6l2 2h9v9.5a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 19V7.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M3.5 7.5V5.8A1.3 1.3 0 0 1 4.8 4.5h4.4l2 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+  block: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m6.8 17.2 10.4-10.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4.2 4.2 8.8-9.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M8 11l4 4 4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  upload: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M8 9l4-4 4 4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  reset: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8V4m0 0h4M5 4l3 3a7.5 7.5 0 1 1-1.2 9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  image: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="10" r="1.5" fill="currentColor"/><path d="m5.5 17 4.5-4.5 3 3 2-2 3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6.5 18 12l-9.5 5.5v-11Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 10a5.5 5.5 0 0 1 11 0c0 5 2 6 2 6h-15s2-1 2-6ZM10 19h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  user: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  card: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="6" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10h8M8 14h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="9" cy="7" r="2" fill="var(--surface)" stroke="currentColor" stroke-width="1.7"/><circle cx="15" cy="12" r="2" fill="var(--surface)" stroke="currentColor" stroke-width="1.7"/><circle cx="11" cy="17" r="2" fill="var(--surface)" stroke="currentColor" stroke-width="1.7"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+  auto: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 4.5v15" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15Z" fill="currentColor" opacity=".3"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 8.5h3l1.3-2h6.4l1.3 2h3v10h-15v-10Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
+  quote: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11c0-3 1.5-5 4-6M7 11h4v6H5v-6h2ZM17 11c0-3 1.5-5 4-6M17 11h4v6h-6v-6h2Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  music: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V7l9-2v10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="7" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16" cy="15" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
+  move: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l1.5 2H20v9H4V7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m10 13 4 0m-2-2 2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+
+const els = {
+  phone: document.getElementById('phone'),
+  splash: document.getElementById('splash'),
+  home: document.getElementById('homeScreen'),
+  homeDate: document.getElementById('homeDate'),
+  homeTime: document.getElementById('homeTime'),
+  quickTheme: document.getElementById('quickTheme'),
+  quickThemeIcon: document.getElementById('quickThemeIcon'),
+  chatIdentity: document.getElementById('chatIdentity'),
+  chatWall: document.getElementById('chatWall'),
+  chatMessages: document.getElementById('chatMessages'),
+  chatMenuBtn: document.getElementById('chatMenuBtn'),
+  composer: document.getElementById('composer'),
+  chatInput: document.getElementById('chatInput'),
+  sendBtn: document.getElementById('sendBtn'),
+  talkBtn: document.getElementById('talkBtn'),
+  cardSearch: document.getElementById('cardSearch'),
+  cardChips: document.getElementById('cardChips'),
+  cardSort: document.getElementById('cardSort'),
+  cardCount: document.getElementById('cardCount'),
+  cardList: document.getElementById('cardList'),
+  cardAddBtn: document.getElementById('cardAddBtn'),
+  cardMoreBtn: document.getElementById('cardMoreBtn'),
+  manageBtn: document.getElementById('manageBtn'),
+  bulkBar: document.getElementById('bulkBar'),
+  bulkCount: document.getElementById('bulkCount'),
+  profileBody: document.getElementById('profileBody'),
+  settingsBody: document.getElementById('settingsBody'),
+  modalRoot: document.getElementById('modalRoot'),
+  toast: document.getElementById('toast'),
+};
+
+const ui = {
+  screen: 'home',
+  cardSearch: '',
+  cardCategory: 'all',
+  cardSort: 'new',
+  manageMode: false,
+  selectedCards: new Set(),
+  revealedMeta: new Set(),
+  typing: false,
+  longPressUntil: 0,
+};
+
+let state = createDefaultState();
+let dbPromise = null;
+let saveTimer = null;
+let clockTimer = null;
+let schedulerTimer = null;
+let toastTimer = null;
+let modalCloseTimer = null;
+let replyPending = false;
+let replyTimer = null;
+let sequenceTimers = [];
+let audioContext = null;
+let customFontLink = null;
+
+function uid(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function clampNumber(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, number));
+}
+
+function randomInt(min, max) {
+  const low = Math.ceil(Math.min(min, max));
+  const high = Math.floor(Math.max(min, max));
+  return Math.floor(Math.random() * (high - low + 1)) + low;
+}
+
+function randomChance(percent) {
+  return Math.random() * 100 < clampNumber(percent, 0, 100, 0);
+}
+
+function shuffle(list) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[char]));
+}
+
+function normalizeForCompare(value) {
+  return String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function pickBoolean(value, fallback) {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function createDefaultState() {
+  const now = Date.now();
+  const dailyId = uid('cat');
+  return {
+    version: APP_VERSION,
+    settings: {
+      theme: 'auto',
+      fontSize: 16,
+      fontFamily: DEFAULT_FONT,
+      fontUrl: '',
+      bubbleCss: '',
+      chatBackground: null,
+      replyMin: 2,
+      replyMax: 6,
+      proactiveEnabled: false,
+      proactiveMin: 10,
+      proactiveMax: 30,
+      readNoReply: false,
+      readNoReplyChance: 30,
+      quoteEnabled: true,
+      consecutiveEnabled: false,
+      notifications: false,
+      showTime: false,
+      showRead: true,
+      readLabel: '已读',
+      readStyle: 'muted',
+      typingText: '正在输入',
+      soundEnabled: true,
+      randomSound: false,
+      selectedSoundId: 'soft',
+      showName: true,
+      showAvatar: true,
+    },
+    profile: {
+      contactName: '林',
+      myName: '我',
+      contactAvatar: null,
+      myAvatar: null,
+    },
+    cards: {
+      categories: [{ id: dailyId, name: '日常', blocked: false, createdAt: now }],
+      items: [
+        { id: uid('card'), text: '嗯，我在。', categoryId: dailyId, blocked: false, createdAt: now + 1 },
+        { id: uid('card'), text: '你继续说，我听着。', categoryId: dailyId, blocked: false, createdAt: now + 2 },
+        { id: uid('card'), text: '今天怎么样？', categoryId: dailyId, blocked: false, createdAt: now + 3 },
+        { id: uid('card'), text: '刚刚想到你了。', categoryId: dailyId, blocked: false, createdAt: now + 4 },
+        { id: uid('card'), text: '好，听你的。', categoryId: dailyId, blocked: false, createdAt: now + 5 },
+        { id: uid('card'), text: '晚安。', categoryId: dailyId, blocked: false, createdAt: now + 6 },
+      ],
+    },
+    messages: [],
+    sounds: [],
+    runtime: {
+      nextProactiveAt: null,
+    },
+  };
+}
+
+function normalizeState(raw) {
+  const base = createDefaultState();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const settings = { ...base.settings, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) };
+  settings.theme = ['auto', 'light', 'dark'].includes(settings.theme) ? settings.theme : 'auto';
+  settings.fontSize = clampNumber(settings.fontSize, 12, 22, 16);
+  settings.fontFamily = typeof settings.fontFamily === 'string' && settings.fontFamily.trim() ? settings.fontFamily : DEFAULT_FONT;
+  settings.fontUrl = typeof settings.fontUrl === 'string' ? settings.fontUrl.trim() : '';
+  settings.bubbleCss = typeof settings.bubbleCss === 'string' ? settings.bubbleCss : '';
+  settings.chatBackground = typeof settings.chatBackground === 'string' && settings.chatBackground ? settings.chatBackground : null;
+  settings.replyMin = clampNumber(settings.replyMin, 0, 600, 2);
+  settings.replyMax = clampNumber(settings.replyMax, 0, 600, 6);
+  if (settings.replyMax < settings.replyMin) settings.replyMax = settings.replyMin;
+  settings.proactiveEnabled = pickBoolean(settings.proactiveEnabled, false);
+  settings.proactiveMin = clampNumber(settings.proactiveMin, 1, 1440, 10);
+  settings.proactiveMax = clampNumber(settings.proactiveMax, 1, 1440, 30);
+  if (settings.proactiveMax < settings.proactiveMin) settings.proactiveMax = settings.proactiveMin;
+  settings.readNoReply = pickBoolean(settings.readNoReply, false);
+  settings.readNoReplyChance = clampNumber(settings.readNoReplyChance, 0, 100, 30);
+  settings.quoteEnabled = pickBoolean(settings.quoteEnabled, true);
+  settings.consecutiveEnabled = pickBoolean(settings.consecutiveEnabled, false);
+  settings.notifications = pickBoolean(settings.notifications, false);
+  settings.showTime = pickBoolean(settings.showTime, false);
+  settings.showRead = pickBoolean(settings.showRead, true);
+  settings.readLabel = typeof settings.readLabel === 'string' && settings.readLabel.trim() ? settings.readLabel : '已读';
+  settings.readStyle = ['muted', 'italic', 'pill'].includes(settings.readStyle) ? settings.readStyle : 'muted';
+  settings.typingText = typeof settings.typingText === 'string' && settings.typingText.trim() ? settings.typingText : '正在输入';
+  settings.soundEnabled = pickBoolean(settings.soundEnabled, true);
+  settings.randomSound = pickBoolean(settings.randomSound, false);
+  settings.selectedSoundId = typeof settings.selectedSoundId === 'string' ? settings.selectedSoundId : 'soft';
+  settings.showName = pickBoolean(settings.showName, true);
+  settings.showAvatar = pickBoolean(settings.showAvatar, true);
+
+  const profile = { ...base.profile, ...(raw.profile && typeof raw.profile === 'object' ? raw.profile : {}) };
+  profile.contactName = typeof profile.contactName === 'string' ? profile.contactName : '林';
+  profile.myName = typeof profile.myName === 'string' ? profile.myName : '我';
+  profile.contactAvatar = typeof profile.contactAvatar === 'string' && profile.contactAvatar ? profile.contactAvatar : null;
+  profile.myAvatar = typeof profile.myAvatar === 'string' && profile.myAvatar ? profile.myAvatar : null;
+
+  const rawCards = raw.cards && typeof raw.cards === 'object' ? raw.cards : {};
+  const seenCategoryIds = new Set();
+  let categories = Array.isArray(rawCards.categories)
+    ? rawCards.categories
+        .filter((category) => category && typeof category === 'object')
+        .map((category, index) => {
+          let id = typeof category.id === 'string' && category.id ? category.id : uid('cat');
+          if (seenCategoryIds.has(id)) id = uid('cat');
+          seenCategoryIds.add(id);
+          return {
+            id,
+            name: typeof category.name === 'string' && category.name.trim() ? category.name.trim() : `分组 ${index + 1}`,
+            blocked: pickBoolean(category.blocked, false),
+            createdAt: clampNumber(category.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+    : [];
+  if (!categories.length) {
+    categories = [{ id: uid('cat'), name: '未分组', blocked: false, createdAt: Date.now() }];
+  }
+  const categoryIds = new Set(categories.map((category) => category.id));
+  const seenCardIds = new Set();
+  const items = Array.isArray(rawCards.items)
+    ? rawCards.items
+        .filter((item) => item && typeof item === 'object' && typeof item.text === 'string' && item.text.trim())
+        .map((item, index) => {
+          let id = typeof item.id === 'string' && item.id ? item.id : uid('card');
+          if (seenCardIds.has(id)) id = uid('card');
+          seenCardIds.add(id);
+          const categoryId = categoryIds.has(item.categoryId) ? item.categoryId : categories[0].id;
+          return {
+            id,
+            text: item.text.trim(),
+            categoryId,
+            blocked: pickBoolean(item.blocked, false),
+            createdAt: clampNumber(item.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+    : [];
+
+  const messages = Array.isArray(raw.messages)
+    ? raw.messages
+        .filter((message) => message && typeof message === 'object' && (message.side === 'me' || message.side === 'them') && typeof message.text === 'string')
+        .map((message) => {
+          let quote = null;
+          if (message.quote && typeof message.quote === 'object' && typeof message.quote.text === 'string') {
+            quote = {
+              text: message.quote.text,
+              side: message.quote.side === 'me' ? 'me' : 'them',
+            };
+          }
+          return {
+            id: typeof message.id === 'string' && message.id ? message.id : uid('msg'),
+            side: message.side,
+            text: message.text,
+            ts: clampNumber(message.ts, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+            read: pickBoolean(message.read, message.side === 'them'),
+            quote,
+          };
+        })
+    : [];
+
+  const sounds = Array.isArray(raw.sounds)
+    ? raw.sounds
+        .filter((sound) => sound && typeof sound === 'object' && typeof sound.data === 'string' && sound.data.startsWith('data:audio'))
+        .map((sound) => ({
+          id: typeof sound.id === 'string' && sound.id ? sound.id : uid('sound'),
+          name: typeof sound.name === 'string' && sound.name.trim() ? sound.name.trim() : '自定义音效',
+          data: sound.data,
+          createdAt: clampNumber(sound.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+        }))
+    : [];
+
+  const builtinIds = new Set(BUILTIN_SOUNDS.map((sound) => sound.id));
+  if (!builtinIds.has(settings.selectedSoundId) && !sounds.some((sound) => sound.id === settings.selectedSoundId)) {
+    settings.selectedSoundId = 'soft';
+  }
+
+  const runtime = { ...base.runtime, ...(raw.runtime && typeof raw.runtime === 'object' ? raw.runtime : {}) };
+  runtime.nextProactiveAt = Number.isFinite(Number(runtime.nextProactiveAt)) ? Number(runtime.nextProactiveAt) : null;
+
+  return {
+    version: APP_VERSION,
+    settings,
+    profile,
+    cards: { categories, items },
+    messages,
+    sounds,
+    runtime,
+  };
+}
+
+function openDatabase() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) {
+      reject(new Error('no-indexeddb'));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(DB_STORE)) {
+        database.createObjectStore(DB_STORE);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('indexeddb-error'));
+  });
+  return dbPromise;
+}
+
+async function idbGet(key) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(DB_STORE, 'readonly');
+    const request = transaction.objectStore(DB_STORE).get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function idbPut(key, value) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(DB_STORE, 'readwrite');
+    transaction.objectStore(DB_STORE).put(value, key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+async function loadPersistedState() {
+  try {
+    const value = await idbGet(DB_KEY);
+    if (value) return normalizeState(value);
+  } catch (error) {
+    // Fall through to localStorage.
+  }
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) return normalizeState(JSON.parse(raw));
+  } catch (error) {
+    // Use defaults.
+  }
+  return createDefaultState();
+}
+
+async function saveNow() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    await idbPut(DB_KEY, state);
+  } catch (error) {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(state));
+    } catch (storageError) {
+      toast('存储空间不足');
+    }
+  }
+}
+
+function persist(immediate = false) {
+  if (immediate) {
+    saveNow();
+    return;
+  }
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    saveNow();
+  }, 90);
+}
+
+function toast(message) {
+  if (!els.toast) return;
+  els.toast.textContent = message;
+  els.toast.classList.add('is-show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.toast.classList.remove('is-show');
+  }, 2200);
+}
+
+function effectiveTheme() {
+  if (state.settings.theme === 'auto') {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return state.settings.theme;
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.settings.theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', effectiveTheme() === 'dark' ? '#0e0e0d' : '#f3f1ec');
+  els.quickThemeIcon.innerHTML = ICONS[effectiveTheme() === 'dark' ? 'moon' : 'sun'];
+}
+
+function applyFont() {
+  const root = document.documentElement;
+  root.style.setProperty('--font-size', `${clampNumber(state.settings.fontSize, 12, 22, 16)}px`);
+  root.style.setProperty('--font-app', state.settings.fontFamily || DEFAULT_FONT);
+  const url = state.settings.fontUrl.trim();
+  if (url && /^https?:\/\//i.test(url)) {
+    if (!customFontLink) {
+      customFontLink = document.createElement('link');
+      customFontLink.rel = 'stylesheet';
+      customFontLink.id = 'custom-font-link';
+      document.head.appendChild(customFontLink);
+    }
+    if (customFontLink.href !== url) customFontLink.href = url;
+  } else if (customFontLink) {
+    customFontLink.remove();
+    customFontLink = null;
+  }
+}
+
+function applyBubbleCss() {
+  let style = document.getElementById('custom-bubble-style');
+  if (!style) {
+    style = document.createElement('style');
+    style.id = 'custom-bubble-style';
+    document.head.appendChild(style);
+  }
+  const css = String(state.settings.bubbleCss || '').replace(/<\/style/gi, '<\\/style');
+  style.textContent = css ? `.msg-row .bubble { ${css} }` : '';
+}
+
+function applyChatBackground() {
+  const background = state.settings.chatBackground;
+  els.chatWall.style.backgroundImage = background
+    ? `linear-gradient(var(--wall-veil), var(--wall-veil)), radial-gradient(circle at 80% 8%, rgba(217, 91, 67, 0.075), transparent 34%), url("${background}")`
+    : '';
+}
+
+function formatClock(date) {
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}<span class="colon">:</span>${minutes}`;
+}
+
+function formatHomeDate(date) {
+  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+  return `${date.getMonth() + 1}月${date.getDate()}日 · 周${weekdays[date.getDay()]}`;
+}
+
+function formatTime(timestamp) {
+  const date = new Date(timestamp);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function dateKey(timestamp) {
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function formatDateSeparator(timestamp) {
+  const date = new Date(timestamp);
+  const now = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(now.getDate() - 1);
+  if (dateKey(timestamp) === dateKey(now.getTime())) return '今天';
+  if (dateKey(timestamp) === dateKey(yesterday.getTime())) return '昨天';
+  if (date.getFullYear() === now.getFullYear()) return `${date.getMonth() + 1}月${date.getDate()}日`;
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function tickHomeClock() {
+  const now = new Date();
+  els.homeTime.innerHTML = formatClock(now);
+  els.homeDate.textContent = formatHomeDate(now);
+}
+
+function startClock() {
+  tickHomeClock();
+  if (clockTimer) clearInterval(clockTimer);
+  clockTimer = setInterval(tickHomeClock, 15000);
+}
+
+function avatarHTML(avatar, name, extraClass = '') {
+  const safeClass = extraClass ? ` ${extraClass}` : '';
+  if (avatar) {
+    return `<span class="avatar${safeClass}"><img src="${escapeHTML(avatar)}" alt=""></span>`;
+  }
+  const initial = String(name || '').trim().slice(0, 1);
+  return `<span class="avatar${safeClass}${initial ? '' : ' avatar-empty'}">${initial ? escapeHTML(initial) : ''}</span>`;
+}
+
+function openScreen(name) {
+  if (!['chat', 'cards', 'profile', 'settings'].includes(name)) return;
+  closeModal(true);
+  if (name === 'chat') {
+    markAllUserMessagesRead();
+    renderChat({ forceScroll: true });
+  }
+  if (name === 'cards') renderCards();
+  if (name === 'profile') renderProfile();
+  if (name === 'settings') renderSettings();
+  document.querySelectorAll('.app-screen').forEach((screen) => {
+    screen.classList.toggle('is-active', screen.id === `screen-${name}`);
+  });
+  els.phone.classList.add('app-open');
+  ui.screen = name;
+  if (name === 'chat') {
+    requestAnimationFrame(() => scrollChatToBottom());
+  }
+}
+
+function closeScreen() {
+  document.querySelectorAll('.app-screen').forEach((screen) => screen.classList.remove('is-active'));
+  els.phone.classList.remove('app-open');
+  ui.screen = 'home';
+}
+
+function scrollChatToBottom() {
+  els.chatWall.scrollTop = els.chatWall.scrollHeight;
+}
+
+function isChatNearBottom() {
+  return els.chatWall.scrollHeight - els.chatWall.scrollTop - els.chatWall.clientHeight < 120;
+}
+
+function closeModal(immediate = false) {
+  if (!els.modalRoot) return;
+  els.modalRoot.classList.remove('is-open');
+  if (modalCloseTimer) clearTimeout(modalCloseTimer);
+  const delay = immediate ? 0 : 360;
+  modalCloseTimer = setTimeout(() => {
+    if (!els.modalRoot.classList.contains('is-open')) els.modalRoot.innerHTML = '';
+  }, delay);
+}
+
+function openSheet({ title = '', subtitle = '', body = '', onMount = null, small = false }) {
+  if (modalCloseTimer) clearTimeout(modalCloseTimer);
+  els.modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-close-modal></div>
+    <section class="sheet${small ? ' sheet-small' : ''}" role="dialog" aria-modal="true" aria-label="${escapeHTML(title)}">
+      <div class="sheet-handle"></div>
+      ${title ? `<div class="sheet-head"><div><h2 class="sheet-title">${escapeHTML(title)}</h2>${subtitle ? `<p class="sheet-subtitle">${escapeHTML(subtitle)}</p>` : ''}</div><button class="sheet-close" type="button" data-close-modal aria-label="关闭">${ICONS.close}</button></div>` : ''}
+      <div class="sheet-body">${body}</div>
+    </section>`;
+  els.modalRoot.classList.add('is-open');
+  const sheet = els.modalRoot.querySelector('.sheet');
+  if (onMount) onMount(sheet);
+  requestAnimationFrame(() => {
+    const focusTarget = sheet.querySelector('textarea, input, select, button');
+    if (focusTarget && !focusTarget.matches('[data-close-modal]')) focusTarget.focus({ preventScroll: true });
+  });
+  return sheet;
+}
+
+function openActionSheet(title, actions) {
+  const body = `<div class="sheet-actions">${actions.map((action, index) => `
+    <button class="action-item${action.danger ? ' danger' : ''}" type="button" data-sheet-action="${index}">
+      ${ICONS[action.icon] || ICONS.more}<span>${escapeHTML(action.label)}</span>
+    </button>`).join('')}</div>`;
+  openSheet({
+    title,
+    body,
+    onMount(sheet) {
+      sheet.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-sheet-action]');
+        if (!button) return;
+        const action = actions[Number(button.dataset.sheetAction)];
+        closeModal();
+        if (action && action.run) setTimeout(action.run, 180);
+      });
+    },
+  });
+}
+
+function openConfirm({ title, text, confirmText = '确认', danger = false }) {
+  return new Promise((resolve) => {
+    openSheet({
+      title,
+      body: `
+        <p class="confirm-copy">${escapeHTML(text)}</p>
+        <div class="sheet-buttons">
+          <button class="button ghost" type="button" data-confirm-cancel>取消</button>
+          <button class="button ${danger ? 'danger' : 'primary'}" type="button" data-confirm-ok>${escapeHTML(confirmText)}</button>
+        </div>`,
+      onMount(sheet) {
+        let settled = false;
+        const finish = (value) => {
+          if (settled) return;
+          settled = true;
+          closeModal();
+          resolve(value);
+        };
+        sheet.querySelector('[data-confirm-cancel]').addEventListener('click', () => finish(false));
+        sheet.querySelector('[data-confirm-ok]').addEventListener('click', () => finish(true));
+        sheet.addEventListener('click', (event) => {
+          if (event.target.closest('[data-close-modal]')) finish(false);
+        });
+        const backdrop = sheet.parentElement.querySelector('.modal-backdrop');
+        if (backdrop) backdrop.addEventListener('click', () => finish(false));
+      },
+    });
+  });
+}
+
+function openPrompt({ title, label = '', value = '', placeholder = '', confirmText = '保存' }) {
+  return new Promise((resolve) => {
+    openSheet({
+      title,
+      body: `
+        <div class="form-field">
+          ${label ? `<label class="form-label">${escapeHTML(label)}</label>` : ''}
+          <input class="form-input" type="text" value="${escapeHTML(value)}" placeholder="${escapeHTML(placeholder)}" data-prompt-input>
+        </div>
+        <div class="sheet-buttons">
+          <button class="button ghost" type="button" data-prompt-cancel>取消</button>
+          <button class="button primary" type="button" data-prompt-ok>${escapeHTML(confirmText)}</button>
+        </div>`,
+      onMount(sheet) {
+        const input = sheet.querySelector('[data-prompt-input]');
+        let settled = false;
+        const finish = (result) => {
+          if (settled) return;
+          settled = true;
+          closeModal();
+          resolve(result);
+        };
+        const submit = () => finish(input.value.trim());
+        sheet.querySelector('[data-prompt-cancel]').addEventListener('click', () => finish(null));
+        sheet.querySelector('[data-prompt-ok]').addEventListener('click', submit);
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            submit();
+          }
+        });
+        sheet.addEventListener('click', (event) => {
+          if (event.target.closest('[data-close-modal]')) finish(null);
+        });
+        const backdrop = sheet.parentElement.querySelector('.modal-backdrop');
+        if (backdrop) backdrop.addEventListener('click', () => finish(null));
+      },
+    });
+  });
+}
+
+function pickFile({ accept = '', multiple = false, onFiles }) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = accept;
+  input.multiple = multiple;
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.addEventListener('change', async () => {
+    const files = Array.from(input.files || []);
+    input.remove();
+    if (files.length) await onFiles(files);
+  });
+  input.click();
+}
+
+function readFileAsText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file);
+  });
+}
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(source) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = source;
+  });
+}
+
+async function compressImage(file, { maxSize = 1400, quality = 0.84, type = 'image/jpeg' } = {}) {
+  const source = await readFileAsDataURL(file);
+  const image = await loadImage(source);
+  const scale = Math.min(1, maxSize / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (type === 'image/jpeg') {
+    context.fillStyle = '#f3f1ec';
+    context.fillRect(0, 0, width, height);
+  }
+  context.drawImage(image, 0, 0, width, height);
+  return canvas.toDataURL(type, quality);
+}
+
+function allSounds() {
+  return [...BUILTIN_SOUNDS, ...state.sounds.map((sound) => ({ ...sound, kind: 'custom' }))];
+}
+
+function getAudioContext() {
+  if (!audioContext) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    audioContext = new AudioContextClass();
+  }
+  if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+  return audioContext;
+}
+
+function playTone(sound) {
+  const context = getAudioContext();
+  if (!context) return;
+  const now = context.currentTime;
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  oscillator.type = sound.type || 'sine';
+  oscillator.frequency.setValueAtTime(sound.freq || 520, now);
+  if (sound.drop) oscillator.frequency.exponentialRampToValueAtTime(Math.max(80, (sound.freq || 880) * 0.55), now + sound.duration);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(sound.gain || 0.04, now + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + sound.duration);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(now);
+  oscillator.stop(now + sound.duration + 0.02);
+}
+
+function playSoundById(id) {
+  const sound = allSounds().find((item) => item.id === id);
+  if (!sound) return;
+  if (sound.kind === 'tone') {
+    playTone(sound);
+  } else {
+    const audio = new Audio(sound.data);
+    audio.volume = 0.7;
+    audio.play().catch(() => {});
+  }
+}
+
+function playMessageSound() {
+  if (!state.settings.soundEnabled) return;
+  if (state.settings.randomSound) {
+    const sounds = allSounds();
+    if (!sounds.length) return;
+    playSoundById(sounds[randomInt(0, sounds.length - 1)].id);
+    return;
+  }
+  playSoundById(state.settings.selectedSoundId);
+}
+
+function canNotify() {
+  return 'Notification' in window && Notification.permission === 'granted';
+}
+
+function notifyIncoming(text) {
+  if (!state.settings.notifications) return;
+  const visibleElsewhere = !document.hidden && ui.screen !== 'chat';
+  if (document.hidden || visibleElsewhere) {
+    if (canNotify()) {
+      try {
+        const options = {
+          body: text,
+          tag: 'yuyin-message',
+          silent: true,
+        };
+        if (state.profile.contactAvatar) options.icon = state.profile.contactAvatar;
+        new Notification(state.profile.contactName || '余音', options);
+      } catch (error) {
+        // Notifications can be blocked by the browser.
+      }
+    }
+    if (visibleElsewhere) {
+      const preview = text.length > 30 ? `${text.slice(0, 30)}…` : text;
+      toast(`${state.profile.contactName || '对方'}：${preview}`);
+    }
+  }
+}
+
+/* Chat */
+
+function renderChatHeader() {
+  const showName = state.settings.showName;
+  const showAvatar = state.settings.showAvatar;
+  if (!showName && !showAvatar) {
+    els.chatIdentity.innerHTML = '<span class="chat-name">对话</span>';
+    return;
+  }
+  const avatar = showAvatar ? avatarHTML(state.profile.contactAvatar, state.profile.contactName) : '';
+  const name = showName ? `<span class="chat-name">${escapeHTML(state.profile.contactName || '对话')}</span>` : '';
+  els.chatIdentity.innerHTML = `${avatar}${name}`;
+}
+
+function quoteMarkup(quote) {
+  if (!quote) return '';
+  const who = quote.side === 'me' ? state.profile.myName || '我' : state.profile.contactName || '对方';
+  return `<div class="quote">${escapeHTML(who)}：${escapeHTML(quote.text)}</div>`;
+}
+
+function messageMarkup(message, { showName = state.settings.showName } = {}) {
+  const isMe = message.side === 'me';
+  const showAvatar = state.settings.showAvatar;
+  const revealed = ui.revealedMeta.has(message.id);
+  const always = state.settings.showTime;
+  const name = isMe ? state.profile.myName : state.profile.contactName;
+  const avatar = showAvatar ? avatarHTML(isMe ? state.profile.myAvatar : state.profile.contactAvatar, name, isMe ? 'msg-avatar avatar-me' : 'msg-avatar') : '';
+  const readClass = state.settings.readStyle === 'italic' ? ' read-italic' : state.settings.readStyle === 'pill' ? ' read-pill' : '';
+  const readLabel = state.settings.showRead && isMe && message.read
+    ? `<span class="meta-read${readClass}">${escapeHTML(state.settings.readLabel || '已读')}</span>`
+    : '';
+  return `
+    <div class="msg-row ${isMe ? 'me' : 'them'}${revealed ? ' reveal' : ''}${always ? ' meta-always' : ''}" data-message-id="${message.id}">
+      ${avatar}
+      <div class="msg-stack">
+        ${showName ? `<span class="msg-name">${escapeHTML(name || (isMe ? '我' : '对方'))}</span>` : ''}
+        <div class="bubble" role="button" tabindex="0" data-bubble-id="${message.id}">${quoteMarkup(message.quote)}${escapeHTML(message.text)}</div>
+        <div class="msg-meta">
+          <span class="meta-time">${formatTime(message.ts)}</span>
+          ${readLabel}
+          ${isMe ? `<button class="meta-action" type="button" data-meta-action="save" data-id="${message.id}" aria-label="存入字卡">${ICONS.card}</button>` : ''}
+          <button class="meta-action" type="button" data-meta-action="delete" data-id="${message.id}" aria-label="删除消息">${ICONS.trash}</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderTypingMarkup() {
+  if (!ui.typing) return '';
+  const showAvatar = state.settings.showAvatar;
+  const avatar = showAvatar ? avatarHTML(state.profile.contactAvatar, state.profile.contactName, 'msg-avatar') : '';
+  return `
+    <div class="typing-row">
+      ${avatar}
+      <div class="typing-bubble">
+        <span>${escapeHTML(state.settings.typingText || '正在输入')}</span>
+        <span class="typing-dots"><i></i><i></i><i></i></span>
+      </div>
+    </div>`;
+}
+
+function renderChat({ forceScroll = false } = {}) {
+  const nearBottom = isChatNearBottom();
+  renderChatHeader();
+  const hasContent = state.messages.length > 0 || ui.typing;
+  if (!hasContent) {
+    els.chatMessages.innerHTML = `
+      <div class="empty-chat">
+        ${ICONS.quote}
+        <span>说说话</span>
+      </div>`;
+  } else {
+    let lastDate = '';
+    let previous = null;
+    const parts = [];
+    for (const message of state.messages) {
+      const currentDate = dateKey(message.ts);
+      if (currentDate !== lastDate) {
+        parts.push(`<div class="date-separator"><span>${formatDateSeparator(message.ts)}</span></div>`);
+        lastDate = currentDate;
+        previous = null;
+      }
+      const sameRun = previous && previous.side === message.side && message.ts - previous.ts < 5 * 60 * 1000;
+      parts.push(messageMarkup(message, { showName: state.settings.showName && !sameRun }));
+      previous = message;
+    }
+    parts.push(renderTypingMarkup());
+    els.chatMessages.innerHTML = parts.join('');
+  }
+  if (forceScroll || nearBottom) {
+    requestAnimationFrame(scrollChatToBottom);
+  }
+  updateTalkButton();
+}
+
+function updateTalkButton() {
+  els.talkBtn.classList.toggle('is-busy', replyPending);
+}
+
+function autoResizeInput() {
+  els.chatInput.style.height = 'auto';
+  const height = Math.min(els.chatInput.scrollHeight, 108);
+  els.chatInput.style.height = `${height}px`;
+  els.composer.classList.toggle('has-text', els.chatInput.value.trim().length > 0);
+}
+
+function sendUserMessage() {
+  const text = els.chatInput.value.trim();
+  if (!text) return;
+  const message = {
+    id: uid('msg'),
+    side: 'me',
+    text,
+    ts: Date.now(),
+    read: false,
+    quote: null,
+  };
+  state.messages.push(message);
+  els.chatInput.value = '';
+  autoResizeInput();
+  playMessageSound();
+  persist();
+  renderChat({ forceScroll: true });
+  scheduleReadReceipt(message.id);
+  startReply();
+}
+
+function scheduleReadReceipt(messageId) {
+  const delay = randomInt(1400, 3200);
+  setTimeout(() => {
+    const message = state.messages.find((item) => item.id === messageId);
+    if (!message || message.side !== 'me' || message.read) return;
+    message.read = true;
+    persist();
+    if (ui.screen === 'chat') renderChat();
+  }, delay);
+}
+
+function markAllUserMessagesRead() {
+  let changed = false;
+  for (const message of state.messages) {
+    if (message.side === 'me' && !message.read) {
+      message.read = true;
+      changed = true;
+    }
+  }
+  if (changed) persist();
+}
+
+function pickQuote() {
+  if (!state.settings.quoteEnabled) return null;
+  if (Math.random() > 0.56) return null;
+  const userMessages = state.messages.filter((message) => message.side === 'me').slice(-10);
+  if (!userMessages.length) return null;
+  const message = userMessages[randomInt(0, userMessages.length - 1)];
+  return { text: message.text, side: 'me' };
+}
+
+function pickReplyCards() {
+  const pool = activeCards();
+  if (!pool.length) return [];
+  const count = Math.min(randomInt(1, 3), pool.length);
+  return shuffle(pool).slice(0, count);
+}
+
+function startReply() {
+  if (replyPending) return;
+  const pool = activeCards();
+  if (!pool.length) {
+    toast('字卡库中没有可用内容');
+    return;
+  }
+  if (state.settings.readNoReply && randomChance(state.settings.readNoReplyChance)) {
+    return;
+  }
+  replyPending = true;
+  ui.typing = true;
+  updateTalkButton();
+  if (ui.screen === 'chat') renderChat({ forceScroll: true });
+  const min = Math.max(0, Number(state.settings.replyMin) || 0);
+  const max = Math.max(min, Number(state.settings.replyMax) || min);
+  const delay = randomInt(min * 1000, max * 1000);
+  replyTimer = setTimeout(() => {
+    replyTimer = null;
+    deliverReply();
+  }, delay);
+}
+
+function deliverReply() {
+  const cards = pickReplyCards();
+  if (!cards.length) {
+    finishReply();
+    return;
+  }
+  const quote = pickQuote();
+  playMessageSound();
+  if (state.settings.consecutiveEnabled) {
+    const separator = ['，', '；', '、', '。', ' / ', ' · '][randomInt(0, 5)];
+    const text = cards.map((card) => card.text).join(separator);
+    addIncomingMessage(text, quote);
+    finishReply();
+    return;
+  }
+  let index = 0;
+  const next = () => {
+    if (index >= cards.length) {
+      finishReply();
+      return;
+    }
+    addIncomingMessage(cards[index].text, index === 0 ? quote : null);
+    index += 1;
+    if (index < cards.length) {
+      sequenceTimers.push(setTimeout(next, randomInt(480, 1100)));
+    } else {
+      finishReply();
+    }
+  };
+  next();
+}
+
+function addIncomingMessage(text, quote = null) {
+  const message = {
+    id: uid('msg'),
+    side: 'them',
+    text,
+    ts: Date.now(),
+    read: true,
+    quote,
+  };
+  state.messages.push(message);
+  markAllUserMessagesRead();
+  persist();
+  if (ui.screen === 'chat') renderChat({ forceScroll: true });
+  notifyIncoming(text);
+}
+
+function finishReply() {
+  replyPending = false;
+  ui.typing = false;
+  sequenceTimers = [];
+  markAllUserMessagesRead();
+  persist();
+  if (ui.screen === 'chat') renderChat({ forceScroll: true });
+  updateTalkButton();
+}
+
+function cancelPendingReply() {
+  if (replyTimer) {
+    clearTimeout(replyTimer);
+    replyTimer = null;
+  }
+  sequenceTimers.forEach((timer) => clearTimeout(timer));
+  sequenceTimers = [];
+  replyPending = false;
+  ui.typing = false;
+  updateTalkButton();
+}
+
+function deleteMessage(messageId) {
+  const index = state.messages.findIndex((message) => message.id === messageId);
+  if (index < 0) return;
+  state.messages.splice(index, 1);
+  ui.revealedMeta.delete(messageId);
+  persist();
+  renderChat({ forceScroll: true });
+  toast('已删除');
+}
+
+function openMessageActions(messageId) {
+  const message = state.messages.find((item) => item.id === messageId);
+  if (!message) return;
+  const actions = [];
+  if (message.side === 'me') {
+    actions.push({ label: '存入字卡', icon: 'card', run: () => openCardFromMessage(message) });
+  }
+  actions.push({ label: '删除这条', icon: 'trash', danger: true, run: () => deleteMessage(message.id) });
+  openActionSheet('消息', actions);
+}
+
+async function clearChat() {
+  const confirmed = await openConfirm({
+    title: '清空对话',
+    text: '所有消息将被删除。',
+    confirmText: '清空',
+    danger: true,
+  });
+  if (!confirmed) return;
+  cancelPendingReply();
+  state.messages = [];
+  ui.revealedMeta.clear();
+  persist();
+  renderChat({ forceScroll: true });
+  toast('已清空');
+}
+
+function openChatMenu() {
+  openActionSheet('对话', [
+    { label: '聊天资料', icon: 'user', run: () => openScreen('profile') },
+    { label: '设置', icon: 'settings', run: () => openScreen('settings') },
+    { label: '清空对话', icon: 'trash', danger: true, run: clearChat },
+  ]);
+}
+
+function toggleMessageMeta(messageId) {
+  if (ui.revealedMeta.has(messageId)) {
+    ui.revealedMeta.delete(messageId);
+  } else {
+    ui.revealedMeta.add(messageId);
+  }
+  const row = els.chatMessages.querySelector(`[data-message-id="${messageId}"]`);
+  if (row) row.classList.toggle('reveal', ui.revealedMeta.has(messageId));
+}
+
+function handleChatClick(event) {
+  if (Date.now() < ui.longPressUntil) return;
+  const metaAction = event.target.closest('[data-meta-action]');
+  if (metaAction) {
+    const message = state.messages.find((item) => item.id === metaAction.dataset.id);
+    if (!message) return;
+    if (metaAction.dataset.metaAction === 'delete') {
+      deleteMessage(message.id);
+    } else if (metaAction.dataset.metaAction === 'save') {
+      openCardFromMessage(message);
+    }
+    return;
+  }
+  const bubble = event.target.closest('.bubble');
+  if (!bubble) return;
+  const message = state.messages.find((item) => item.id === bubble.dataset.bubbleId);
+  if (!message) return;
+  ui.revealedMeta.add(message.id);
+  const row = bubble.closest('.msg-row');
+  if (row) row.classList.add('reveal');
+  if (message.side === 'me') {
+    openCardFromMessage(message);
+  }
+}
+
+let pressTimer = null;
+let pressOrigin = null;
+let pressMessageId = null;
+
+function clearPressTimer() {
+  if (pressTimer) clearTimeout(pressTimer);
+  pressTimer = null;
+  pressOrigin = null;
+  pressMessageId = null;
+}
+
+function bindChatInteractions() {
+  els.chatMessages.addEventListener('click', handleChatClick);
+  els.chatMessages.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const bubble = event.target.closest('.bubble');
+    if (!bubble) return;
+    event.preventDefault();
+    bubble.click();
+  });
+  els.chatMessages.addEventListener('contextmenu', (event) => {
+    const bubble = event.target.closest('.bubble');
+    if (!bubble) return;
+    event.preventDefault();
+    if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+      openMessageActions(bubble.dataset.bubbleId);
+    }
+  });
+  els.chatMessages.addEventListener('pointerdown', (event) => {
+    const bubble = event.target.closest('.bubble');
+    if (!bubble) return;
+    pressOrigin = { x: event.clientX, y: event.clientY };
+    pressMessageId = bubble.dataset.bubbleId;
+    pressTimer = setTimeout(() => {
+      ui.longPressUntil = Date.now() + 500;
+      openMessageActions(pressMessageId);
+      clearPressTimer();
+    }, 560);
+  });
+  els.chatMessages.addEventListener('pointermove', (event) => {
+    if (!pressOrigin) return;
+    const dx = event.clientX - pressOrigin.x;
+    const dy = event.clientY - pressOrigin.y;
+    if (Math.hypot(dx, dy) > 12) clearPressTimer();
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((name) => {
+    els.chatMessages.addEventListener(name, clearPressTimer);
+  });
+  els.chatMenuBtn.addEventListener('click', openChatMenu);
+  els.talkBtn.addEventListener('click', startReply);
+  els.composer.addEventListener('submit', (event) => {
+    event.preventDefault();
+    sendUserMessage();
+  });
+  els.chatInput.addEventListener('input', autoResizeInput);
+  els.chatInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      sendUserMessage();
+    }
+  });
+}
+
+/* Cards */
+
+function getCategory(categoryId) {
+  return state.cards.categories.find((category) => category.id === categoryId) || null;
+}
+
+function categoryOptions(selectedId) {
+  return state.cards.categories
+    .map((category) => `<option value="${category.id}"${category.id === selectedId ? ' selected' : ''}>${escapeHTML(category.name)}${category.blocked ? '（屏蔽）' : ''}</option>`)
+    .join('');
+}
+
+function activeCards() {
+  const blockedCategories = new Set(state.cards.categories.filter((category) => category.blocked).map((category) => category.id));
+  return state.cards.items.filter((card) => !card.blocked && !blockedCategories.has(card.categoryId) && card.text.trim());
+}
+
+function getOrCreateCategory(name) {
+  const cleanName = String(name || '').trim() || '未分组';
+  const existing = state.cards.categories.find((category) => category.name === cleanName);
+  if (existing) return existing;
+  const category = {
+    id: uid('cat'),
+    name: cleanName,
+    blocked: false,
+    createdAt: Date.now(),
+  };
+  state.cards.categories.push(category);
+  return category;
+}
+
+function addCardToLibrary(text, categoryId, blocked = false, silent = false) {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return false;
+  const category = getCategory(categoryId) || state.cards.categories[0];
+  if (!category) return false;
+  const duplicate = state.cards.items.some((card) => normalizeForCompare(card.text) === normalizeForCompare(cleanText));
+  if (duplicate) {
+    if (!silent) toast('已存在相同字卡');
+    return false;
+  }
+  state.cards.items.push({
+    id: uid('card'),
+    text: cleanText,
+    categoryId: category.id,
+    blocked,
+    createdAt: Date.now(),
+  });
+  persist();
+  return true;
+}
+
+function parseCardText(text, fallbackCategoryId) {
+  const lines = String(text || '').split(/\r?\n/);
+  let currentCategory = getCategory(fallbackCategoryId) || state.cards.categories[0];
+  const entries = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const heading = line.match(/^【(.+)】$/);
+    if (heading) {
+      currentCategory = getOrCreateCategory(heading[1]);
+      continue;
+    }
+    if (!currentCategory) currentCategory = getOrCreateCategory('未分组');
+    entries.push({ text: line, categoryId: currentCategory.id });
+  }
+  return entries;
+}
+
+function addCardsFromText(text, fallbackCategoryId) {
+  const entries = parseCardText(text, fallbackCategoryId);
+  let added = 0;
+  let skipped = 0;
+  for (const entry of entries) {
+    if (addCardToLibrary(entry.text, entry.categoryId, false, true)) {
+      added += 1;
+    } else {
+      skipped += 1;
+    }
+  }
+  persist();
+  return { added, skipped };
+}
+
+function filteredCards() {
+  let list = [...state.cards.items];
+  if (ui.cardCategory !== 'all') {
+    list = list.filter((card) => card.categoryId === ui.cardCategory);
+  }
+  const query = normalizeForCompare(ui.cardSearch);
+  if (query) {
+    list = list.filter((card) => normalizeForCompare(card.text).includes(query));
+  }
+  if (ui.cardSort === 'old') {
+    list.sort((a, b) => a.createdAt - b.createdAt);
+  } else if (ui.cardSort === 'length') {
+    list.sort((a, b) => b.text.length - a.text.length || b.createdAt - a.createdAt);
+  } else {
+    list.sort((a, b) => b.createdAt - a.createdAt);
+  }
+  return list;
+}
+
+function renderChips() {
+  const categories = [...state.cards.categories].sort((a, b) => a.createdAt - b.createdAt);
+  const allCount = state.cards.items.length;
+  const chips = [
+    `<button class="chip${ui.cardCategory === 'all' ? ' is-active' : ''}" type="button" data-category="all">全部<span class="chip-count">${allCount}</span></button>`,
+    ...categories.map((category) => {
+      const count = state.cards.items.filter((card) => card.categoryId === category.id).length;
+      return `<button class="chip${ui.cardCategory === category.id ? ' is-active' : ''}${category.blocked ? ' is-blocked' : ''}" type="button" data-category="${category.id}">${escapeHTML(category.name)}<span class="chip-count">${count}</span></button>`;
+    }),
+    `<button class="chip chip-add" type="button" data-add-category aria-label="新建分组">+</button>`,
+  ];
+  els.cardChips.innerHTML = chips.join('');
+}
+
+function cardItemMarkup(card) {
+  const category = getCategory(card.categoryId);
+  const selected = ui.selectedCards.has(card.id);
+  const manage = ui.manageMode;
+  return `
+    <div class="card-item${card.blocked ? ' is-blocked' : ''}${selected ? ' is-selected' : ''}" data-card-id="${card.id}">
+      ${manage ? `<button class="select-dot" type="button" data-select-card="${card.id}" aria-label="选择">${ICONS.check}</button>` : ''}
+      <button class="card-main" type="button" data-card-main="${card.id}">
+        <p class="card-text">${escapeHTML(card.text)}</p>
+        <span class="card-group">${escapeHTML(category ? category.name : '未分组')}${category && category.blocked ? ' · 屏蔽' : ''}</span>
+      </button>
+      ${manage ? '' : `<button class="card-more" type="button" data-card-more="${card.id}" aria-label="字卡操作">${ICONS.more}</button>`}
+    </div>`;
+}
+
+function renderCardList() {
+  const list = filteredCards();
+  els.cardCount.textContent = `${list.length} 张`;
+  if (!list.length) {
+    els.cardList.innerHTML = `
+      <div class="empty-list">
+        ${ICONS.card}
+        <p>${state.cards.items.length ? '没有结果' : '还没有字卡'}</p>
+      </div>`;
+    return;
+  }
+  els.cardList.innerHTML = list.map(cardItemMarkup).join('');
+}
+
+function updateBulkBar() {
+  els.bulkBar.hidden = !ui.manageMode;
+  els.manageBtn.textContent = ui.manageMode ? '完成' : '管理';
+  if (!ui.manageMode) return;
+  const count = ui.selectedCards.size;
+  els.bulkCount.textContent = `已选 ${count}`;
+}
+
+function renderCards() {
+  if (ui.cardCategory !== 'all' && !getCategory(ui.cardCategory)) ui.cardCategory = 'all';
+  els.cardSearch.value = ui.cardSearch;
+  els.cardSort.value = ui.cardSort;
+  renderChips();
+  renderCardList();
+  updateBulkBar();
+}
+
+function setManageMode(value) {
+  ui.manageMode = value;
+  ui.selectedCards.clear();
+  renderCards();
+}
+
+function toggleCardSelection(cardId) {
+  if (ui.selectedCards.has(cardId)) ui.selectedCards.delete(cardId);
+  else ui.selectedCards.add(cardId);
+  const card = els.cardList.querySelector(`[data-card-id="${cardId}"]`);
+  if (card) card.classList.toggle('is-selected', ui.selectedCards.has(cardId));
+  updateBulkBar();
+}
+
+function openCategoryPicker({ title = '移动字卡', selectedId = '', onPick }) {
+  const options = state.cards.categories
+    .map((category) => `<button class="category-option${category.id === selectedId ? ' is-active' : ''}" type="button" data-pick-category="${category.id}">${escapeHTML(category.name)}${category.blocked ? '（屏蔽）' : ''}</button>`)
+    .join('');
+  openSheet({
+    title,
+    body: `<div class="category-picker">${options}</div>`,
+    onMount(sheet) {
+      sheet.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-pick-category]');
+        if (!button) return;
+        closeModal();
+        onPick(button.dataset.pickCategory);
+      });
+    },
+  });
+}
+
+function openCardActions(cardId) {
+  const card = state.cards.items.find((item) => item.id === cardId);
+  if (!card) return;
+  openActionSheet('字卡', [
+    { label: '编辑', icon: 'edit', run: () => openCardEditor({ card }) },
+    { label: '移动', icon: 'move', run: () => openCategoryPicker({ selectedId: card.categoryId, onPick: (categoryId) => {
+      card.categoryId = categoryId;
+      persist();
+      renderCards();
+      toast('已移动');
+    } }) },
+    { label: card.blocked ? '取消屏蔽' : '屏蔽', icon: 'block', run: () => {
+      card.blocked = !card.blocked;
+      persist();
+      renderCards();
+      toast(card.blocked ? '已屏蔽' : '已取消屏蔽');
+    } },
+    { label: '删除', icon: 'trash', danger: true, run: async () => {
+      const confirmed = await openConfirm({ title: '删除字卡', text: '这张字卡将被删除。', confirmText: '删除', danger: true });
+      if (!confirmed) return;
+      state.cards.items = state.cards.items.filter((item) => item.id !== card.id);
+      ui.selectedCards.delete(card.id);
+      persist();
+      renderCards();
+      toast('已删除');
+    } },
+  ]);
+}
+
+function openCardEditor({ card = null, initialText = '', initialCategoryId = null, showTabs = false, fromMessage = false } = {}) {
+  const isEdit = Boolean(card);
+  const categories = state.cards.categories;
+  const selectedCategoryId = initialCategoryId || (ui.cardCategory !== 'all' && getCategory(ui.cardCategory) ? ui.cardCategory : (categories[0] && categories[0].id));
+  const title = isEdit ? '编辑字卡' : fromMessage ? '存入字卡' : '添加字卡';
+  const singleValue = card ? card.text : initialText;
+  let blocked = card ? card.blocked : false;
+  const singlePanel = `
+    <div data-panel="single">
+      <div class="form-field">
+        <label class="form-label">内容</label>
+        <textarea class="form-textarea" data-card-text placeholder="写下一句话">${escapeHTML(singleValue)}</textarea>
+      </div>
+      <div class="form-field">
+        <label class="form-label">分组</label>
+        <select class="form-select" data-card-category>${categoryOptions(selectedCategoryId)}</select>
+      </div>
+      ${isEdit ? `<div class="setting-row" style="padding-left:0;padding-right:0"><span class="setting-label">屏蔽</span><button class="switch" type="button" data-card-blocked aria-pressed="${blocked ? 'true' : 'false'}"></button></div>` : ''}
+    </div>`;
+  const batchPanel = `
+    <div data-panel="batch" hidden>
+      <div class="form-field">
+        <label class="form-label">批量内容</label>
+        <textarea class="form-textarea" data-batch-text placeholder="【分组】&#10;第一张字卡&#10;第二张字卡&#10;【另一个分组】&#10;第三张字卡"></textarea>
+      </div>
+      <div class="form-field">
+        <label class="form-label">默认分组</label>
+        <select class="form-select" data-batch-category>${categoryOptions(selectedCategoryId)}</select>
+      </div>
+    </div>`;
+  const body = `
+    ${showTabs ? `<div class="tab-row"><button class="is-active" type="button" data-tab="single">单条</button><button type="button" data-tab="batch">批量</button></div>` : ''}
+    ${showTabs ? singlePanel + batchPanel : singlePanel}
+    <div class="sheet-buttons">
+      <button class="button ghost" type="button" data-cancel>取消</button>
+      <button class="button primary" type="button" data-save>${isEdit ? '保存' : '添加'}</button>
+    </div>`;
+  openSheet({
+    title,
+    body,
+    onMount(sheet) {
+      let activeTab = 'single';
+      const textArea = sheet.querySelector('[data-card-text]');
+      const batchArea = sheet.querySelector('[data-batch-text]');
+      const blockSwitch = sheet.querySelector('[data-card-blocked]');
+      const saveButton = sheet.querySelector('[data-save]');
+      if (blockSwitch) {
+        blockSwitch.addEventListener('click', () => {
+          blocked = !blocked;
+          blockSwitch.setAttribute('aria-pressed', blocked ? 'true' : 'false');
+        });
+      }
+      if (showTabs) {
+        sheet.querySelectorAll('[data-tab]').forEach((button) => {
+          button.addEventListener('click', () => {
+            activeTab = button.dataset.tab;
+            sheet.querySelectorAll('[data-tab]').forEach((item) => item.classList.toggle('is-active', item === button));
+            sheet.querySelector('[data-panel="single"]').hidden = activeTab !== 'single';
+            sheet.querySelector('[data-panel="batch"]').hidden = activeTab !== 'batch';
+            saveButton.textContent = activeTab === 'batch' ? '批量添加' : '添加';
+            if (activeTab === 'batch') batchArea.focus();
+            else textArea.focus();
+          });
+        });
+      }
+      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeModal());
+      saveButton.addEventListener('click', () => {
+        if (activeTab === 'batch' && showTabs) {
+          const fallbackId = sheet.querySelector('[data-batch-category]').value;
+          const result = addCardsFromText(batchArea.value, fallbackId);
+          if (!result.added) {
+            toast(result.skipped ? '没有新的字卡' : '请输入内容');
+            return;
+          }
+          closeModal();
+          renderCards();
+          toast(`已添加 ${result.added} 张${result.skipped ? `，跳过 ${result.skipped} 张` : ''}`);
+          return;
+        }
+        const text = textArea.value.trim();
+        if (!text) {
+          toast('请输入内容');
+          return;
+        }
+        const categoryId = sheet.querySelector('[data-card-category]').value;
+        if (isEdit) {
+          const duplicate = state.cards.items.some((item) => item.id !== card.id && normalizeForCompare(item.text) === normalizeForCompare(text));
+          if (duplicate) {
+            toast('已存在相同字卡');
+            return;
+          }
+          card.text = text;
+          card.categoryId = categoryId;
+          card.blocked = blocked;
+          persist();
+          closeModal();
+          renderCards();
+          toast('已保存');
+          return;
+        }
+        if (addCardToLibrary(text, categoryId, false)) {
+          closeModal();
+          renderCards();
+          toast('已加入字卡');
+        }
+      });
+    },
+  });
+}
+
+function openCardFromMessage(message) {
+  openCardEditor({
+    initialText: message.text,
+    fromMessage: true,
+    initialCategoryId: ui.cardCategory !== 'all' && getCategory(ui.cardCategory) ? ui.cardCategory : null,
+  });
+}
+
+function openAddCategoryPrompt(onDone = null) {
+  openPrompt({ title: '新建分组', label: '名称', placeholder: '分组名称', confirmText: '新建' }).then((name) => {
+    if (!name) return;
+    const duplicate = state.cards.categories.some((category) => category.name === name);
+    if (duplicate) {
+      toast('分组已存在');
+      return;
+    }
+    const category = getOrCreateCategory(name);
+    persist();
+    renderCards();
+    toast(`已新建「${category.name}」`);
+    if (onDone) setTimeout(onDone, 220);
+  });
+}
+
+function openGroupManager() {
+  const categories = [...state.cards.categories].sort((a, b) => a.createdAt - b.createdAt);
+  const rows = categories.map((category) => {
+    const count = state.cards.items.filter((card) => card.categoryId === category.id).length;
+    return `
+      <div class="group-row" data-group-id="${category.id}">
+        <span class="group-row-name${category.blocked ? ' is-blocked' : ''}">${escapeHTML(category.name)}</span>
+        <span class="group-row-count">${count}</span>
+        <div class="group-row-actions">
+          <button class="group-action" type="button" data-group-action="block" data-group-id="${category.id}" aria-label="屏蔽分组">${ICONS.block}</button>
+          <button class="group-action" type="button" data-group-action="rename" data-group-id="${category.id}" aria-label="重命名">${ICONS.edit}</button>
+          <button class="group-action" type="button" data-group-action="delete" data-group-id="${category.id}" aria-label="删除分组">${ICONS.trash}</button>
+        </div>
+      </div>`;
+  }).join('');
+  openSheet({
+    title: '分组',
+    body: `<div>${rows}</div><div class="sheet-buttons"><button class="button ghost" type="button" data-new-group>新建分组</button></div>`,
+    onMount(sheet) {
+      sheet.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-new-group]')) {
+          openAddCategoryPrompt(openGroupManager);
+          return;
+        }
+        const button = event.target.closest('[data-group-action]');
+        if (!button) return;
+        const category = getCategory(button.dataset.groupId);
+        if (!category) return;
+        if (button.dataset.groupAction === 'block') {
+          category.blocked = !category.blocked;
+          persist();
+          renderCards();
+          closeModal();
+          setTimeout(openGroupManager, 220);
+        }
+        if (button.dataset.groupAction === 'rename') {
+          const name = await openPrompt({ title: '重命名分组', label: '名称', value: category.name, confirmText: '保存' });
+          if (!name) return;
+          if (state.cards.categories.some((item) => item.id !== category.id && item.name === name)) {
+            toast('分组已存在');
+            return;
+          }
+          category.name = name;
+          persist();
+          renderCards();
+          closeModal();
+          setTimeout(openGroupManager, 220);
+        }
+        if (button.dataset.groupAction === 'delete') {
+          const confirmed = await openConfirm({
+            title: '删除分组',
+            text: '分组内的字卡会移动到「未分组」。',
+            confirmText: '删除',
+            danger: true,
+          });
+          if (!confirmed) return;
+          let fallback = state.cards.categories.find((item) => item.name === '未分组' && item.id !== category.id);
+          if (!fallback) {
+            fallback = { id: uid('cat'), name: '未分组', blocked: false, createdAt: Date.now() };
+            state.cards.categories.push(fallback);
+          } else {
+            fallback.blocked = false;
+          }
+          state.cards.items.forEach((card) => {
+            if (card.categoryId === category.id) card.categoryId = fallback.id;
+          });
+          state.cards.categories = state.cards.categories.filter((item) => item.id !== category.id);
+          if (ui.cardCategory === category.id) ui.cardCategory = 'all';
+          persist();
+          renderCards();
+          closeModal();
+          toast('已删除分组');
+        }
+      });
+    },
+  });
+}
+
+async function runBulkAction(action) {
+  const selected = [...ui.selectedCards];
+  if (!selected.length) {
+    toast('请先选择字卡');
+    return;
+  }
+  if (action === 'cancel') {
+    setManageMode(false);
+    return;
+  }
+  if (action === 'move') {
+    openCategoryPicker({
+      title: '移动所选字卡',
+      onPick(categoryId) {
+        state.cards.items.forEach((card) => {
+          if (ui.selectedCards.has(card.id)) card.categoryId = categoryId;
+        });
+        persist();
+        renderCards();
+        toast('已移动');
+      },
+    });
+    return;
+  }
+  if (action === 'block') {
+    const selectedCards = state.cards.items.filter((card) => ui.selectedCards.has(card.id));
+    const allBlocked = selectedCards.every((card) => card.blocked);
+    selectedCards.forEach((card) => { card.blocked = !allBlocked; });
+    persist();
+    renderCards();
+    toast(allBlocked ? '已取消屏蔽' : '已屏蔽');
+    return;
+  }
+  if (action === 'delete') {
+    const confirmed = await openConfirm({
+      title: '删除所选字卡',
+      text: `将删除 ${selected.length} 张字卡。`,
+      confirmText: '删除',
+      danger: true,
+    });
+    if (!confirmed) return;
+    state.cards.items = state.cards.items.filter((card) => !ui.selectedCards.has(card.id));
+    ui.selectedCards.clear();
+    persist();
+    renderCards();
+    toast('已删除');
+  }
+}
+
+function exportCardsTxt() {
+  const categories = [...state.cards.categories].sort((a, b) => a.createdAt - b.createdAt);
+  const chunks = categories.map((category) => {
+    const cards = state.cards.items
+      .filter((card) => card.categoryId === category.id)
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((card) => card.text);
+    return `【${category.name}】\n${cards.join('\n')}`;
+  });
+  downloadText(chunks.join('\n\n'), `yuyin-cards-${dateStamp()}.txt`, 'text/plain;charset=utf-8');
+  toast('字卡已导出');
+}
+
+async function importCardsTxt() {
+  pickFile({ accept: '.txt,text/plain', onFiles: async (files) => {
+    const text = await readFileAsText(files[0]);
+    const fallback = getOrCreateCategory('未分组');
+    const result = addCardsFromText(text, fallback.id);
+    renderCards();
+    toast(`已导入 ${result.added} 张${result.skipped ? `，跳过 ${result.skipped} 张` : ''}`);
+  } });
+}
+
+function bindCardInteractions() {
+  els.cardSearch.addEventListener('input', () => {
+    ui.cardSearch = els.cardSearch.value;
+    renderCardList();
+  });
+  els.cardSort.addEventListener('change', () => {
+    ui.cardSort = els.cardSort.value;
+    renderCardList();
+  });
+  els.manageBtn.addEventListener('click', () => setManageMode(!ui.manageMode));
+  els.cardAddBtn.addEventListener('click', () => openCardEditor({ showTabs: true }));
+  els.cardMoreBtn.addEventListener('click', () => {
+    openActionSheet('字卡库', [
+      { label: '导入 TXT', icon: 'upload', run: importCardsTxt },
+      { label: '导出 TXT', icon: 'download', run: exportCardsTxt },
+      { label: '分组管理', icon: 'folder', run: openGroupManager },
+    ]);
+  });
+  els.cardChips.addEventListener('click', (event) => {
+    const addButton = event.target.closest('[data-add-category]');
+    if (addButton) {
+      openAddCategoryPrompt();
+      return;
+    }
+    const chip = event.target.closest('[data-category]');
+    if (!chip) return;
+    ui.cardCategory = chip.dataset.category;
+    renderChips();
+    renderCardList();
+  });
+  els.cardList.addEventListener('click', (event) => {
+    const more = event.target.closest('[data-card-more]');
+    if (more) {
+      openCardActions(more.dataset.cardMore);
+      return;
+    }
+    const select = event.target.closest('[data-select-card]');
+    if (select) {
+      toggleCardSelection(select.dataset.selectCard);
+      return;
+    }
+    const main = event.target.closest('[data-card-main]');
+    if (!main) return;
+    if (ui.manageMode) {
+      toggleCardSelection(main.dataset.cardMain);
+      return;
+    }
+    const card = state.cards.items.find((item) => item.id === main.dataset.cardMain);
+    if (card) openCardEditor({ card });
+  });
+  els.bulkBar.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-bulk]');
+    if (button) runBulkAction(button.dataset.bulk);
+  });
+}
+
+/* Profile */
+
+function profileAvatarMarkup(side) {
+  const isContact = side === 'contact';
+  const avatar = isContact ? state.profile.contactAvatar : state.profile.myAvatar;
+  const name = isContact ? state.profile.contactName : state.profile.myName;
+  const initial = String(name || '').trim().slice(0, 1);
+  if (isContact) {
+    return `
+      <button class="profile-avatar" type="button" data-avatar="contact" aria-label="更换头像">
+        ${avatar ? `<img src="${escapeHTML(avatar)}" alt="">` : `<span>${escapeHTML(initial)}</span>`}
+        <span class="avatar-camera">${ICONS.camera}</span>
+      </button>`;
+  }
+  return `
+    <button class="avatar${avatar ? '' : ' avatar-empty'}" type="button" data-avatar="my" aria-label="更换头像">
+      ${avatar ? `<img src="${escapeHTML(avatar)}" alt="">` : escapeHTML(initial)}
+    </button>`;
+}
+
+function renderProfile() {
+  const showName = state.settings.showName;
+  const showAvatar = state.settings.showAvatar;
+  els.profileBody.innerHTML = `
+    <section class="profile-hero">
+      ${profileAvatarMarkup('contact')}
+      <input class="profile-name-input" type="text" value="${escapeHTML(state.profile.contactName)}" data-profile-name="contactName" aria-label="对方名称">
+    </section>
+
+    <section class="profile-section">
+      <h2 class="section-label">显示</h2>
+      <div class="toggle-grid">
+        <div class="toggle-cell"><span>名称</span><button class="switch" type="button" data-toggle="showName" aria-pressed="${showName ? 'true' : 'false'}" aria-label="显示名称"></button></div>
+        <div class="toggle-cell"><span>头像</span><button class="switch" type="button" data-toggle="showAvatar" aria-pressed="${showAvatar ? 'true' : 'false'}" aria-label="显示头像"></button></div>
+      </div>
+    </section>
+
+    <section class="profile-section">
+      <h2 class="section-label">我</h2>
+      <div class="profile-card">
+        <div class="profile-row">
+          ${profileAvatarMarkup('my')}
+          <div class="profile-row-main">
+            <input class="profile-name-input" type="text" value="${escapeHTML(state.profile.myName)}" data-profile-name="myName" aria-label="我的名称" style="margin:0;padding:4px 0;text-align:left;font-size:16px;">
+          </div>
+        </div>
+      </div>
+    </section>`;
+}
+
+function openAvatarMenu(side) {
+  const isContact = side === 'contact';
+  const avatar = isContact ? state.profile.contactAvatar : state.profile.myAvatar;
+  const actions = [
+    { label: '上传头像', icon: 'image', run: () => pickAvatar(side) },
+  ];
+  if (avatar) {
+    actions.push({
+      label: '移除头像',
+      icon: 'trash',
+      danger: true,
+      run: () => {
+        if (isContact) state.profile.contactAvatar = null;
+        else state.profile.myAvatar = null;
+        persist();
+        renderProfile();
+        if (ui.screen === 'chat') renderChat();
+        toast('已移除');
+      },
+    });
+  }
+  openActionSheet('头像', actions);
+}
+
+function pickAvatar(side) {
+  pickFile({ accept: 'image/*', onFiles: async (files) => {
+    try {
+      const file = files[0];
+      const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      const data = await compressImage(file, { maxSize: 720, quality: 0.9, type });
+      if (side === 'contact') state.profile.contactAvatar = data;
+      else state.profile.myAvatar = data;
+      persist();
+      renderProfile();
+      if (ui.screen === 'chat') renderChat();
+      toast('头像已更新');
+    } catch (error) {
+      toast('头像处理失败');
+    }
+  } });
+}
+
+function syncToggle(key) {
+  document.querySelectorAll(`[data-toggle="${key}"]`).forEach((button) => {
+    button.setAttribute('aria-pressed', state.settings[key] ? 'true' : 'false');
+  });
+}
+
+function syncThemeButtons() {
+  document.querySelectorAll('[data-theme-option]').forEach((button) => {
+    button.classList.toggle('is-active', button.dataset.themeOption === state.settings.theme);
+  });
+}
+
+function syncReadStyleButtons() {
+  document.querySelectorAll('[data-read-style]').forEach((button) => {
+    button.classList.toggle('is-active', button.dataset.readStyle === state.settings.readStyle);
+  });
+}
+
+async function setSettingToggle(key) {
+  if (key === 'notifications') {
+    if (state.settings.notifications) {
+      state.settings.notifications = false;
+      syncToggle('notifications');
+      persist();
+      return;
+    }
+    if (!('Notification' in window)) {
+      toast('当前环境不支持通知');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      toast('通知权限已被拒绝');
+      return;
+    }
+    let permission = Notification.permission;
+    if (permission !== 'granted') {
+      permission = await Notification.requestPermission();
+    }
+    if (permission !== 'granted') {
+      toast('通知权限未开启');
+      return;
+    }
+    state.settings.notifications = true;
+    syncToggle('notifications');
+    persist();
+    toast('通知已开启');
+    return;
+  }
+  state.settings[key] = !state.settings[key];
+  syncToggle(key);
+  persist();
+  if (key === 'proactiveEnabled') scheduleProactive(true);
+  if (key === 'showName' || key === 'showAvatar') {
+    if (ui.screen === 'chat') renderChat();
+  }
+  if (key === 'showTime' || key === 'showRead') {
+    if (ui.screen === 'chat') renderChat();
+  }
+}
+
+function setTheme(theme) {
+  if (!['auto', 'light', 'dark'].includes(theme)) return;
+  state.settings.theme = theme;
+  applyTheme();
+  syncThemeButtons();
+  persist();
+}
+
+function setReadStyle(style) {
+  if (!['muted', 'italic', 'pill'].includes(style)) return;
+  state.settings.readStyle = style;
+  syncReadStyleButtons();
+  persist();
+}
+
+function quickToggleTheme() {
+  state.settings.theme = effectiveTheme() === 'dark' ? 'light' : 'dark';
+  applyTheme();
+  syncThemeButtons();
+  persist();
+}
+
+function bindProfileInteractions() {
+  els.profileBody.addEventListener('input', (event) => {
+    const input = event.target.closest('[data-profile-name]');
+    if (!input) return;
+    state.profile[input.dataset.profileName] = input.value;
+    persist();
+  });
+  els.profileBody.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-toggle]');
+    if (toggle) {
+      setSettingToggle(toggle.dataset.toggle);
+      return;
+    }
+    const avatar = event.target.closest('[data-avatar]');
+    if (avatar) openAvatarMenu(avatar.dataset.avatar);
+  });
+}
+
+/* Settings */
+
+function switchMarkup(key, label = '') {
+  return `<button class="switch" type="button" data-toggle="${key}" aria-pressed="${state.settings[key] ? 'true' : 'false'}" aria-label="${escapeHTML(label || key)}"></button>`;
+}
+
+function rangeProgress(value, min, max) {
+  const number = Number(value);
+  const low = Number(min);
+  const high = Number(max);
+  if (!Number.isFinite(number) || high <= low) return '50%';
+  return `${Math.min(100, Math.max(0, ((number - low) / (high - low)) * 100))}%`;
+}
+
+function soundListMarkup() {
+  return allSounds().map((sound) => {
+    const selected = sound.id === state.settings.selectedSoundId;
+    return `
+      <div class="sound-item${selected ? ' is-selected' : ''}" data-sound-id="${sound.id}">
+        <button class="sound-radio" type="button" data-action="select-sound" data-id="${sound.id}" aria-label="选择音效"></button>
+        <span class="sound-name">${escapeHTML(sound.name)}</span>
+        <button class="sound-action" type="button" data-action="preview-sound" data-id="${sound.id}" aria-label="试听">${ICONS.play}</button>
+        ${sound.kind === 'custom' ? `<button class="sound-action" type="button" data-action="delete-sound" data-id="${sound.id}" aria-label="删除音效">${ICONS.trash}</button>` : ''}
+      </div>`;
+  }).join('');
+}
+
+function renderSoundList() {
+  const list = els.settingsBody.querySelector('[data-sound-list]');
+  if (list) list.innerHTML = soundListMarkup();
+}
+
+function renderSettings() {
+  const settings = state.settings;
+  const background = settings.chatBackground;
+  els.settingsBody.innerHTML = `
+    <section class="settings-section">
+      <h2 class="settings-title">对话</h2>
+      <div class="settings-card">
+        <div class="setting-row">
+          <span class="setting-label">回复延迟</span>
+          <div class="inline-range">
+            <input class="number-input" type="number" min="0" max="600" value="${settings.replyMin}" data-field="replyMin">
+            <span>—</span>
+            <input class="number-input" type="number" min="0" max="600" value="${settings.replyMax}" data-field="replyMax">
+            <span>秒</span>
+          </div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>主动消息</label>${switchMarkup('proactiveEnabled', '主动消息')}</div>
+          <div class="inline-range">
+            <span>每</span>
+            <input class="number-input" type="number" min="1" max="1440" value="${settings.proactiveMin}" data-field="proactiveMin">
+            <span>—</span>
+            <input class="number-input" type="number" min="1" max="1440" value="${settings.proactiveMax}" data-field="proactiveMax">
+            <span>分钟</span>
+          </div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>已读不回</label>${switchMarkup('readNoReply', '已读不回')}</div>
+          <div class="dual-range">
+            <input class="range" type="range" min="0" max="100" value="${settings.readNoReplyChance}" data-field="readNoReplyChance" style="--range-progress:${rangeProgress(settings.readNoReplyChance, 0, 100)}">
+            <output data-output="readNoReplyChance">${Math.round(settings.readNoReplyChance)}%</output>
+          </div>
+        </div>
+        <div class="toggle-grid settings-toggle-grid">
+          <div class="toggle-cell"><span>引用回复</span>${switchMarkup('quoteEnabled', '引用回复')}</div>
+          <div class="toggle-cell"><span>连句模式</span>${switchMarkup('consecutiveEnabled', '连句模式')}</div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">正在输入</span>
+          <input class="wide-input" type="text" value="${escapeHTML(settings.typingText)}" data-field="typingText">
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">提醒</h2>
+      <div class="settings-card">
+        <div class="setting-row"><span class="setting-label">系统通知</span>${switchMarkup('notifications', '系统通知')}</div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">外观</h2>
+      <div class="settings-card">
+        <div class="setting-row">
+          <span class="setting-label">主题</span>
+          <div class="segmented">
+            <button type="button" data-theme-option="auto" class="${settings.theme === 'auto' ? 'is-active' : ''}">自动</button>
+            <button type="button" data-theme-option="light" class="${settings.theme === 'light' ? 'is-active' : ''}">日间</button>
+            <button type="button" data-theme-option="dark" class="${settings.theme === 'dark' ? 'is-active' : ''}">夜间</button>
+          </div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>字号</label><output data-output="fontSize">${Math.round(settings.fontSize)}</output></div>
+          <input class="range" type="range" min="12" max="22" step="1" value="${settings.fontSize}" data-field="fontSize" style="--range-progress:${rangeProgress(settings.fontSize, 12, 22)}">
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>系统字体</label></div>
+          <input class="wide-input" type="text" value="${escapeHTML(settings.fontFamily)}" data-field="fontFamily">
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>字体链接</label></div>
+          <input class="wide-input" type="text" value="${escapeHTML(settings.fontUrl)}" data-field="fontUrl" placeholder="https://">
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>气泡 CSS</label></div>
+          <textarea class="wide-textarea" data-field="bubbleCss" placeholder="border-radius: 20px;">${escapeHTML(settings.bubbleCss)}</textarea>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">聊天背景</span>
+          <div class="background-actions">
+            <div class="background-preview${background ? '' : ' is-empty'}" data-bg-preview${background ? ` style="background-image:url('${background}')"` : ''}></div>
+            <button class="mini-button" type="button" data-action="upload-background">上传</button>
+            ${background ? '<button class="mini-button" type="button" data-action="remove-background">移除</button>' : ''}
+          </div>
+        </div>
+        <div class="toggle-grid settings-toggle-grid">
+          <div class="toggle-cell"><span>时间戳</span>${switchMarkup('showTime', '时间戳')}</div>
+          <div class="toggle-cell"><span>已读</span>${switchMarkup('showRead', '已读')}</div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>已读样式</label></div>
+          <input class="wide-input" type="text" value="${escapeHTML(settings.readLabel)}" data-field="readLabel">
+          <div class="segmented" style="margin-top:10px">
+            <button type="button" data-read-style="muted" class="${settings.readStyle === 'muted' ? 'is-active' : ''}">淡色</button>
+            <button type="button" data-read-style="italic" class="${settings.readStyle === 'italic' ? 'is-active' : ''}">斜体</button>
+            <button type="button" data-read-style="pill" class="${settings.readStyle === 'pill' ? 'is-active' : ''}">描边</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">声音</h2>
+      <div class="settings-card">
+        <div class="toggle-grid settings-toggle-grid">
+          <div class="toggle-cell"><span>消息音效</span>${switchMarkup('soundEnabled', '消息音效')}</div>
+          <div class="toggle-cell"><span>随机播放</span>${switchMarkup('randomSound', '随机播放')}</div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>音效列表</label><button class="text-button" type="button" data-action="upload-sound">添加</button></div>
+          <div class="sound-list" data-sound-list>${soundListMarkup()}</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">数据</h2>
+      <div class="settings-card">
+        <div class="data-grid">
+          <button class="data-button" type="button" data-action="export-all">${ICONS.download}<span>导出全部</span></button>
+          <button class="data-button" type="button" data-action="import-all">${ICONS.upload}<span>导入全部</span></button>
+          <button class="data-button" type="button" data-action="export-cards">${ICONS.download}<span>导出字卡</span></button>
+          <button class="data-button" type="button" data-action="import-cards">${ICONS.upload}<span>导入字卡</span></button>
+          <button class="data-button danger full" type="button" data-action="reset-all">${ICONS.reset}<span>重置所有数据</span></button>
+        </div>
+      </div>
+    </section>`;
+
+  els.settingsBody.querySelectorAll('.range').forEach(paintRange);
+}
+
+function paintRange(input) {
+  if (!input || input.type !== 'range') return;
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  input.style.setProperty('--range-progress', rangeProgress(input.value, min, max));
+}
+
+function updateOutput(name, value) {
+  const output = els.settingsBody.querySelector(`[data-output="${name}"]`);
+  if (output) output.textContent = value;
+}
+
+function handleSettingInput(input, commit = false) {
+  const key = input.dataset.field;
+  if (!key) return;
+  if (key === 'replyMin' || key === 'replyMax') {
+    if (!commit) return;
+    let value = clampNumber(input.value, 0, 600, state.settings[key]);
+    if (key === 'replyMin' && value > state.settings.replyMax) state.settings.replyMax = value;
+    if (key === 'replyMax' && value < state.settings.replyMin) state.settings.replyMin = value;
+    state.settings[key] = value;
+    const minInput = els.settingsBody.querySelector('[data-field="replyMin"]');
+    const maxInput = els.settingsBody.querySelector('[data-field="replyMax"]');
+    if (minInput) minInput.value = Math.round(state.settings.replyMin);
+    if (maxInput) maxInput.value = Math.round(state.settings.replyMax);
+    persist();
+    return;
+  }
+  if (key === 'proactiveMin' || key === 'proactiveMax') {
+    if (!commit) return;
+    let value = clampNumber(input.value, 1, 1440, state.settings[key]);
+    if (key === 'proactiveMin' && value > state.settings.proactiveMax) state.settings.proactiveMax = value;
+    if (key === 'proactiveMax' && value < state.settings.proactiveMin) state.settings.proactiveMin = value;
+    state.settings[key] = value;
+    const minInput = els.settingsBody.querySelector('[data-field="proactiveMin"]');
+    const maxInput = els.settingsBody.querySelector('[data-field="proactiveMax"]');
+    if (minInput) minInput.value = Math.round(state.settings.proactiveMin);
+    if (maxInput) maxInput.value = Math.round(state.settings.proactiveMax);
+    persist();
+    scheduleProactive(true);
+    return;
+  }
+  if (key === 'readNoReplyChance') {
+    state.settings.readNoReplyChance = clampNumber(input.value, 0, 100, 30);
+    paintRange(input);
+    updateOutput('readNoReplyChance', `${Math.round(state.settings.readNoReplyChance)}%`);
+    persist();
+    return;
+  }
+  if (key === 'fontSize') {
+    state.settings.fontSize = clampNumber(input.value, 12, 22, 16);
+    paintRange(input);
+    updateOutput('fontSize', `${Math.round(state.settings.fontSize)}`);
+    applyFont();
+    persist();
+    return;
+  }
+  if (key === 'fontFamily') {
+    state.settings.fontFamily = input.value;
+    applyFont();
+    persist();
+    return;
+  }
+  if (key === 'fontUrl') {
+    if (!commit) return;
+    state.settings.fontUrl = input.value.trim();
+    applyFont();
+    persist();
+    return;
+  }
+  if (key === 'bubbleCss') {
+    state.settings.bubbleCss = input.value;
+    applyBubbleCss();
+    persist();
+    return;
+  }
+  if (key === 'typingText') {
+    state.settings.typingText = input.value || '正在输入';
+    persist();
+    return;
+  }
+  if (key === 'readLabel') {
+    state.settings.readLabel = input.value || '已读';
+    persist();
+  }
+}
+
+function uploadBackground() {
+  pickFile({ accept: 'image/*', onFiles: async (files) => {
+    try {
+      const data = await compressImage(files[0], { maxSize: 1800, quality: 0.82, type: 'image/jpeg' });
+      state.settings.chatBackground = data;
+      applyChatBackground();
+      persist();
+      renderSettings();
+      toast('背景已更新');
+    } catch (error) {
+      toast('背景处理失败');
+    }
+  } });
+}
+
+function removeBackground() {
+  state.settings.chatBackground = null;
+  applyChatBackground();
+  persist();
+  renderSettings();
+  toast('背景已移除');
+}
+
+function uploadSounds() {
+  pickFile({ accept: 'audio/*', multiple: true, onFiles: async (files) => {
+    let added = 0;
+    for (const file of files) {
+      if (file.size > 5 * 1024 * 1024) {
+        toast(`「${file.name}」过大`);
+        continue;
+      }
+      try {
+        const data = await readFileAsDataURL(file);
+        state.sounds.push({
+          id: uid('sound'),
+          name: file.name.replace(/\.[^.]+$/, '') || '自定义音效',
+          data,
+          createdAt: Date.now(),
+        });
+        added += 1;
+      } catch (error) {
+        // Skip unreadable files.
+      }
+    }
+    if (added) {
+      persist();
+      renderSoundList();
+      toast(`已添加 ${added} 个音效`);
+    }
+  } });
+}
+
+async function deleteSound(soundId) {
+  const sound = state.sounds.find((item) => item.id === soundId);
+  if (!sound) return;
+  const confirmed = await openConfirm({ title: '删除音效', text: `「${sound.name}」将被删除。`, confirmText: '删除', danger: true });
+  if (!confirmed) return;
+  state.sounds = state.sounds.filter((item) => item.id !== soundId);
+  if (state.settings.selectedSoundId === soundId) state.settings.selectedSoundId = 'soft';
+  persist();
+  renderSoundList();
+  toast('已删除');
+}
+
+function selectSound(soundId) {
+  state.settings.selectedSoundId = soundId;
+  persist();
+  renderSoundList();
+}
+
+function bindSettingsInteractions() {
+  els.settingsBody.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-toggle]');
+    if (toggle) {
+      setSettingToggle(toggle.dataset.toggle);
+      return;
+    }
+    const themeButton = event.target.closest('[data-theme-option]');
+    if (themeButton) {
+      setTheme(themeButton.dataset.themeOption);
+      return;
+    }
+    const readStyleButton = event.target.closest('[data-read-style]');
+    if (readStyleButton) {
+      setReadStyle(readStyleButton.dataset.readStyle);
+      return;
+    }
+    const action = event.target.closest('[data-action]');
+    if (action) {
+      const name = action.dataset.action;
+      if (name === 'upload-background') uploadBackground();
+      if (name === 'remove-background') removeBackground();
+      if (name === 'upload-sound') uploadSounds();
+      if (name === 'preview-sound') playSoundById(action.dataset.id);
+      if (name === 'select-sound') selectSound(action.dataset.id);
+      if (name === 'delete-sound') deleteSound(action.dataset.id);
+      if (name === 'export-all') exportAllData();
+      if (name === 'import-all') importAllData();
+      if (name === 'export-cards') exportCardsTxt();
+      if (name === 'import-cards') importCardsTxt();
+      if (name === 'reset-all') resetAllData();
+      return;
+    }
+    const soundItem = event.target.closest('.sound-item');
+    if (soundItem) selectSound(soundItem.dataset.soundId);
+  });
+  els.settingsBody.addEventListener('input', (event) => {
+    const field = event.target.closest('[data-field]');
+    if (!field) return;
+    handleSettingInput(field, false);
+  });
+  els.settingsBody.addEventListener('change', (event) => {
+    const field = event.target.closest('[data-field]');
+    if (!field) return;
+    handleSettingInput(field, true);
+  });
+}
+
+/* Data and scheduling */
+
+function dateStamp() {
+  const date = new Date();
+  return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function downloadText(content, filename, type = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
+function exportAllData() {
+  const payload = {
+    app: 'yuyin',
+    version: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    data: state,
+  };
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-backup-${dateStamp()}.json`, 'application/json');
+  toast('已导出全部数据');
+}
+
+function importAllData() {
+  pickFile({ accept: '.json,application/json', onFiles: async (files) => {
+    let payload;
+    try {
+      payload = JSON.parse(await readFileAsText(files[0]));
+    } catch (error) {
+      toast('文件无法读取');
+      return;
+    }
+    const incoming = payload && payload.data ? payload.data : payload;
+    if (!incoming || typeof incoming !== 'object' || !incoming.settings || !incoming.cards) {
+      toast('备份格式不正确');
+      return;
+    }
+    const confirmed = await openConfirm({
+      title: '导入全部',
+      text: '当前所有数据将被这份备份覆盖。',
+      confirmText: '导入',
+      danger: true,
+    });
+    if (!confirmed) return;
+    state = normalizeState(incoming);
+    await saveNow();
+    location.reload();
+  } });
+}
+
+async function resetAllData() {
+  const confirmed = await openConfirm({
+    title: '重置所有数据',
+    text: '字卡、对话、设置、头像、背景与音效都会被清除。',
+    confirmText: '全部重置',
+    danger: true,
+  });
+  if (!confirmed) return;
+  state = createDefaultState();
+  await saveNow();
+  try {
+    localStorage.removeItem(LS_KEY);
+  } catch (error) {
+    // Ignore storage cleanup failures.
+  }
+  location.reload();
+}
+
+function scheduleProactive(force = false) {
+  if (!state.settings.proactiveEnabled) {
+    if (state.runtime.nextProactiveAt !== null) {
+      state.runtime.nextProactiveAt = null;
+      persist();
+    }
+    return;
+  }
+  const now = Date.now();
+  const overdueTooLong = state.runtime.nextProactiveAt && state.runtime.nextProactiveAt < now - 6 * 60 * 60 * 1000;
+  if (force || !state.runtime.nextProactiveAt || overdueTooLong) {
+    const min = Math.max(1, Number(state.settings.proactiveMin) || 1);
+    const max = Math.max(min, Number(state.settings.proactiveMax) || min);
+    state.runtime.nextProactiveAt = now + randomInt(min * 60 * 1000, max * 60 * 1000);
+    persist();
+  }
+}
+
+function sendProactiveMessage() {
+  const cards = pickReplyCards();
+  if (!cards.length) {
+    scheduleProactive(true);
+    return;
+  }
+  const quote = pickQuote();
+  playMessageSound();
+  if (state.settings.consecutiveEnabled) {
+    const separator = ['，', '；', '、', '。', ' / ', ' · '][randomInt(0, 5)];
+    addIncomingMessage(cards.map((card) => card.text).join(separator), quote);
+    scheduleProactive(true);
+    return;
+  }
+  let index = 0;
+  const next = () => {
+    if (index >= cards.length) {
+      scheduleProactive(true);
+      return;
+    }
+    addIncomingMessage(cards[index].text, index === 0 ? quote : null);
+    index += 1;
+    if (index < cards.length) {
+      sequenceTimers.push(setTimeout(next, randomInt(480, 1100)));
+    } else {
+      scheduleProactive(true);
+    }
+  };
+  next();
+}
+
+function tickProactive() {
+  if (!state.settings.proactiveEnabled || !state.runtime.nextProactiveAt) return;
+  if (Date.now() < state.runtime.nextProactiveAt) return;
+  if (replyPending || ui.typing) {
+    state.runtime.nextProactiveAt = Date.now() + 60 * 1000;
+    persist();
+    return;
+  }
+  if (!activeCards().length) {
+    scheduleProactive(true);
+    return;
+  }
+  sendProactiveMessage();
+}
+
+function startScheduler() {
+  if (schedulerTimer) clearInterval(schedulerTimer);
+  schedulerTimer = setInterval(tickProactive, 15000);
+}
+
+function applyAll() {
+  applyTheme();
+  applyFont();
+  applyBubbleCss();
+  applyChatBackground();
+  tickHomeClock();
+  renderChatHeader();
+  if (ui.screen === 'chat') renderChat({ forceScroll: true });
+  if (ui.screen === 'cards') renderCards();
+  if (ui.screen === 'profile') renderProfile();
+  if (ui.screen === 'settings') renderSettings();
+}
+
+function bindGlobalInteractions() {
+  document.querySelectorAll('[data-open]').forEach((button) => {
+    button.addEventListener('click', () => openScreen(button.dataset.open));
+  });
+  document.querySelectorAll('[data-back]').forEach((button) => {
+    button.addEventListener('click', closeScreen);
+  });
+  els.quickTheme.addEventListener('click', quickToggleTheme);
+  els.modalRoot.addEventListener('click', (event) => {
+    if (event.target.closest('[data-close-modal]')) closeModal();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (els.modalRoot.classList.contains('is-open')) {
+      closeModal();
+    } else if (ui.screen !== 'home') {
+      closeScreen();
+    }
+  });
+  const colorScheme = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  if (colorScheme) {
+    const onChange = () => {
+      if (state.settings.theme === 'auto') applyTheme();
+    };
+    if (colorScheme.addEventListener) colorScheme.addEventListener('change', onChange);
+    else if (colorScheme.addListener) colorScheme.addListener(onChange);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) persist(true);
+  });
+  window.addEventListener('pagehide', () => persist(true));
+  window.addEventListener('pointerdown', () => {
+    if (audioContext && audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+  }, { passive: true });
+}
+
+async function init() {
+  try {
+    state = await loadPersistedState();
+  } catch (error) {
+    state = createDefaultState();
+  }
+  applyAll();
+  bindGlobalInteractions();
+  bindChatInteractions();
+  bindCardInteractions();
+  bindProfileInteractions();
+  bindSettingsInteractions();
+  startClock();
+  scheduleProactive(false);
+  startScheduler();
+  autoResizeInput();
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(() => {
+    els.splash.classList.add('is-done');
+  }, reducedMotion ? 120 : 1550);
+}
+
+init();
