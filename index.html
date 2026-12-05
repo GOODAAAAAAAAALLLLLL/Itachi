@@ -31,9 +31,14 @@
             <span class="brand-seal"></span>
             <span>余音</span>
           </div>
-          <button class="round-button" id="quickTheme" type="button" aria-label="切换主题">
-            <span class="theme-icon" id="quickThemeIcon"></span>
-          </button>
+          <div class="home-head-actions">
+            <button class="round-button" type="button" data-open="profile" aria-label="人物">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </button>
+            <button class="round-button" id="quickTheme" type="button" aria-label="切换主题">
+              <span class="theme-icon" id="quickThemeIcon"></span>
+            </button>
+          </div>
         </header>
 
         <section class="home-hero" aria-label="现在">
@@ -65,15 +70,42 @@
             <span class="app-label">字卡</span>
           </button>
 
-          <button class="app" data-open="profile" type="button">
-            <span class="app-tile tile-stone">
+          <button class="app" data-open="surveys" type="button">
+            <span class="app-tile tile-survey">
               <svg viewBox="0 0 80 80" aria-hidden="true">
-                <circle cx="40" cy="32" r="12.5" fill="none" stroke="currentColor" stroke-width="2.1"/>
-                <path d="M18 65c2.4-13 10.2-19.5 22-19.5S59.6 52 62 65" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
-                <path d="M51 17.5a19 19 0 0 1 9.5 13.5" fill="none" stroke="var(--accent)" stroke-width="2.1" stroke-linecap="round"/>
+                <rect x="22" y="16" width="36" height="48" rx="5" fill="none" stroke="currentColor" stroke-width="2.1"/>
+                <path d="M31 16v-3h18v3" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+                <circle cx="32" cy="31" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="m30.5 31 1 1 2-2.3" fill="none" stroke="var(--survey-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M40 31h9M32 43h17M32 52h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <circle cx="57" cy="56" r="6" fill="var(--survey-accent)"/>
               </svg>
             </span>
-            <span class="app-label">人物</span>
+            <span class="app-label">问卷</span>
+          </button>
+
+          <button class="app" data-open="records" type="button">
+            <span class="app-tile tile-record">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <rect x="20" y="16" width="40" height="48" rx="5" fill="none" stroke="currentColor" stroke-width="2.1"/>
+                <path d="M20 28h40M30 16v-3M50 16v-3" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+                <path d="M30 39h20M30 47h14M30 55h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M51 53c4-6 8-5 8-1 0 3-4 5-8 8-1-4-4-6-4-9 0-3 3-4 4 2Z" fill="var(--record-accent)" opacity=".9"/>
+              </svg>
+            </span>
+            <span class="app-label">记录</span>
+          </button>
+
+          <button class="app" data-open="letters" type="button">
+            <span class="app-tile tile-mail">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <rect x="15" y="24" width="50" height="34" rx="4" fill="none" stroke="currentColor" stroke-width="2.1"/>
+                <path d="m16 27 24 19 24-19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>
+                <path d="m17 56 17-15M63 56 46 41" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                <circle cx="58" cy="27" r="5.5" fill="var(--mail-accent)"/>
+              </svg>
+            </span>
+            <span class="app-label">信箱</span>
           </button>
 
           <button class="app" data-open="settings" type="button">
@@ -113,6 +145,9 @@
 
         <form class="composer" id="composer">
           <div class="composer-field">
+            <button class="emoji-button" id="stickerBtn" type="button" aria-label="表情包">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/><path d="M8.5 14.5c1 1.5 2.2 2.2 3.5 2.2s2.5-.7 3.5-2.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </button>
             <textarea id="chatInput" rows="1" placeholder="说点什么" autocomplete="off" enterkeyhint="send"></textarea>
             <button class="send-button" id="sendBtn" type="submit" aria-label="发送">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3.5-5.5L5 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
@@ -173,6 +208,57 @@
             <button class="text-button" data-bulk="cancel" type="button">取消</button>
           </div>
         </div>
+      </section>
+
+      <section class="app-screen" id="screen-surveys" aria-label="问卷">
+        <header class="app-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h1 class="app-title">问卷</h1>
+          <div class="header-actions">
+            <button class="icon-button" id="surveyAddBtn" type="button" aria-label="新建问卷">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+            <button class="icon-button" id="surveyMoreBtn" type="button" aria-label="更多">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="app-body" id="surveyBody"></div>
+      </section>
+
+      <section class="app-screen" id="screen-records" aria-label="记录">
+        <header class="app-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h1 class="app-title">记录</h1>
+          <div class="header-actions">
+            <button class="icon-button" id="recordMoreBtn" type="button" aria-label="更多">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="app-body" id="recordBody"></div>
+      </section>
+
+      <section class="app-screen" id="screen-letters" aria-label="信箱">
+        <header class="app-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h1 class="app-title">信箱</h1>
+          <div class="header-actions">
+            <button class="icon-button" id="letterComposeBtn" type="button" aria-label="写信">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 8.5 18 19 7.5 16.5 5 6 15.5 5 19ZM15 6.5l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="icon-button" id="letterMoreBtn" type="button" aria-label="更多">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="app-body" id="letterBody"></div>
       </section>
 
       <section class="app-screen" id="screen-profile" aria-label="人物">

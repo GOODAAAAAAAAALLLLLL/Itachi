@@ -5,7 +5,7 @@ const DB_NAME = 'yuyin-private';
 const DB_STORE = 'state';
 const DB_KEY = 'app';
 const LS_KEY = 'yuyin-private-state';
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 
 const BUILTIN_SOUNDS = [
   { id: 'soft', name: '轻响', kind: 'tone', freq: 520, type: 'sine', duration: 0.075, gain: 0.045 },
@@ -59,6 +59,7 @@ const els = {
   chatInput: document.getElementById('chatInput'),
   sendBtn: document.getElementById('sendBtn'),
   talkBtn: document.getElementById('talkBtn'),
+  stickerBtn: document.getElementById('stickerBtn'),
   cardSearch: document.getElementById('cardSearch'),
   cardChips: document.getElementById('cardChips'),
   cardSort: document.getElementById('cardSort'),
@@ -69,6 +70,14 @@ const els = {
   manageBtn: document.getElementById('manageBtn'),
   bulkBar: document.getElementById('bulkBar'),
   bulkCount: document.getElementById('bulkCount'),
+  surveyBody: document.getElementById('surveyBody'),
+  surveyAddBtn: document.getElementById('surveyAddBtn'),
+  surveyMoreBtn: document.getElementById('surveyMoreBtn'),
+  recordBody: document.getElementById('recordBody'),
+  recordMoreBtn: document.getElementById('recordMoreBtn'),
+  letterBody: document.getElementById('letterBody'),
+  letterComposeBtn: document.getElementById('letterComposeBtn'),
+  letterMoreBtn: document.getElementById('letterMoreBtn'),
   profileBody: document.getElementById('profileBody'),
   settingsBody: document.getElementById('settingsBody'),
   modalRoot: document.getElementById('modalRoot'),
@@ -85,6 +94,11 @@ const ui = {
   revealedMeta: new Set(),
   typing: false,
   longPressUntil: 0,
+  surveyTab: 'library',
+  surveySearch: '',
+  recordDate: '',
+  letterFilter: 'all',
+  letterSearch: '',
 };
 
 let state = createDefaultState();
@@ -147,6 +161,36 @@ function pickBoolean(value, fallback) {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+function defaultQuestionnaires() {
+  const now = Date.now();
+  return [{
+    id: uid('survey'),
+    title: '今天的心情',
+    desc: '随便聊聊此刻的感受。',
+    createdAt: now,
+    updatedAt: now,
+    questions: [
+      { id: uid('q'), type: 'single', title: '今天过得怎么样？', options: ['很好', '还不错', '有点累', '想安静一会'] },
+      { id: uid('q'), type: 'multi', title: '今天做了什么？', options: ['散步', '看书', '听歌', '发呆'] },
+      { id: uid('q'), type: 'text', title: '有什么想对我说的？', options: [] },
+    ],
+  }];
+}
+
+function defaultLetterTemplates() {
+  const now = Date.now();
+  const categoryId = uid('lcat');
+  return {
+    categories: [{ id: categoryId, name: '来信', blocked: false, createdAt: now }],
+    items: [
+      { id: uid('lt'), text: '今天路过我们常去的那家店，忽然想起你。', categoryId, blocked: false, createdAt: now + 1 },
+      { id: uid('lt'), text: '最近还好吗？不必急着回信，我只是想告诉你，我这边一切都好。', categoryId, blocked: false, createdAt: now + 2 },
+      { id: uid('lt'), text: '夜里下了很久的雨，我听着雨声，把想说的话写进了这封信里。', categoryId, blocked: false, createdAt: now + 3 },
+      { id: uid('lt'), text: '见字如面。愿你今天也有一件小小的、值得高兴的事。', categoryId, blocked: false, createdAt: now + 4 },
+    ],
+  };
+}
+
 function createDefaultState() {
   const now = Date.now();
   const dailyId = uid('cat');
@@ -179,6 +223,26 @@ function createDefaultState() {
       selectedSoundId: 'soft',
       showName: true,
       showAvatar: true,
+      stickerChance: 18,
+      stickerRandomEnabled: true,
+      surveyDelayMin: 4,
+      surveyDelayMax: 12,
+      surveyAnswerChance: 85,
+      surveyStrategy: 'random',
+      recordAutoEnabled: false,
+      recordAutoSource: 'random',
+      letterReplyEnabled: true,
+      letterReplyMin: 10,
+      letterReplyMax: 45,
+      letterReplyUnit: 'minutes',
+      letterProactiveEnabled: false,
+      letterProactiveMode: 'interval',
+      letterProactiveMin: 2,
+      letterProactiveMax: 6,
+      letterProactiveUnit: 'hours',
+      letterDailyChance: 35,
+      letterContentSource: 'mix',
+      letterNotify: true,
     },
     profile: {
       contactName: '林',
@@ -199,10 +263,282 @@ function createDefaultState() {
     },
     messages: [],
     sounds: [],
+    stickers: [],
+    questionnaires: defaultQuestionnaires(),
+    questionnaireResults: [],
+    records: [],
+    letters: [],
+    letterTemplates: defaultLetterTemplates(),
+    letterTasks: [],
     runtime: {
       nextProactiveAt: null,
+      nextLetterProactiveAt: null,
+      lastLetterDailyKey: '',
+      lastRecordAutoKey: '',
     },
   };
+}
+
+function normalizeDateValue(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!match) return '';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function normalizeStickers(raw) {
+  const seen = new Set();
+  return Array.isArray(raw)
+    ? raw
+        .filter((sticker) => sticker && typeof sticker === 'object' && typeof sticker.data === 'string' && sticker.data.startsWith('data:image'))
+        .map((sticker, index) => {
+          let id = typeof sticker.id === 'string' && sticker.id ? sticker.id : uid('sticker');
+          if (seen.has(id)) id = uid('sticker');
+          seen.add(id);
+          return {
+            id,
+            name: typeof sticker.name === 'string' && sticker.name.trim() ? sticker.name.trim() : `表情 ${index + 1}`,
+            data: sticker.data,
+            createdAt: clampNumber(sticker.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+    : [];
+}
+
+function normalizeQuestionList(raw) {
+  const seen = new Set();
+  return Array.isArray(raw)
+    ? raw
+        .filter((question) => question && typeof question === 'object')
+        .map((question, index) => {
+          let id = typeof question.id === 'string' && question.id ? question.id : uid('q');
+          if (seen.has(id)) id = uid('q');
+          seen.add(id);
+          const type = ['single', 'multi', 'text'].includes(question.type) ? question.type : 'single';
+          const options = Array.isArray(question.options)
+            ? question.options.filter((option) => typeof option === 'string' && option.trim()).map((option) => option.trim())
+            : [];
+          return {
+            id,
+            type,
+            title: typeof question.title === 'string' && question.title.trim() ? question.title.trim() : `问题 ${index + 1}`,
+            options,
+          };
+        })
+    : [];
+}
+
+function normalizeAnswerValue(question, value) {
+  if (!question) return null;
+  if (question.type === 'multi') {
+    if (!Array.isArray(value)) return [];
+    const allowed = new Set(question.options);
+    return value.filter((item) => typeof item === 'string' && item && (!allowed.size || allowed.has(item)));
+  }
+  if (question.type === 'single') return typeof value === 'string' ? value : '';
+  return typeof value === 'string' ? value : '';
+}
+
+function normalizeAnswerMap(raw, questions) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const answers = {};
+  for (const question of questions) {
+    const value = normalizeAnswerValue(question, source[question.id]);
+    if (question.type === 'multi') {
+      if (value.length) answers[question.id] = value;
+    } else if (typeof value === 'string' && value.trim()) {
+      answers[question.id] = value;
+    }
+  }
+  return answers;
+}
+
+function isAnswerMapComplete(answers, questions) {
+  if (!questions.length) return false;
+  return questions.every((question) => {
+    const value = answers && answers[question.id];
+    if (question.type === 'multi') return Array.isArray(value) && value.length > 0;
+    return typeof value === 'string' && value.trim().length > 0;
+  });
+}
+
+function normalizeSurveyMessage(raw, fallbackTs) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const questions = normalizeQuestionList(source.questions);
+  if (!questions.length) return null;
+  const myAnswers = normalizeAnswerMap(source.myAnswers, questions);
+  const theirAnswers = normalizeAnswerMap(source.theirAnswers, questions);
+  return {
+    surveyId: typeof source.surveyId === 'string' ? source.surveyId : '',
+    title: typeof source.title === 'string' && source.title.trim() ? source.title.trim() : '问卷',
+    desc: typeof source.desc === 'string' ? source.desc : '',
+    questions,
+    myAnswers,
+    theirAnswers,
+    theirDone: pickBoolean(source.theirDone, isAnswerMapComplete(theirAnswers, questions)),
+    dueAt: clampNumber(source.dueAt, 0, Number.MAX_SAFE_INTEGER, Number(fallbackTs) + 5000),
+    resultId: typeof source.resultId === 'string' ? source.resultId : '',
+  };
+}
+
+function normalizeQuestionnaires(raw) {
+  const seen = new Set();
+  return Array.isArray(raw)
+    ? raw
+        .filter((survey) => survey && typeof survey === 'object')
+        .map((survey, index) => {
+          let id = typeof survey.id === 'string' && survey.id ? survey.id : uid('survey');
+          if (seen.has(id)) id = uid('survey');
+          seen.add(id);
+          return {
+            id,
+            title: typeof survey.title === 'string' && survey.title.trim() ? survey.title.trim() : '未命名问卷',
+            desc: typeof survey.desc === 'string' ? survey.desc : '',
+            questions: normalizeQuestionList(survey.questions),
+            createdAt: clampNumber(survey.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+            updatedAt: clampNumber(survey.updatedAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+        .filter((survey) => survey.questions.length)
+    : [];
+}
+
+function normalizeSurveyResults(raw) {
+  const seen = new Set();
+  return Array.isArray(raw)
+    ? raw
+        .filter((result) => result && typeof result === 'object')
+        .map((result, index) => {
+          let id = typeof result.id === 'string' && result.id ? result.id : uid('result');
+          if (seen.has(id)) id = uid('result');
+          seen.add(id);
+          const questions = normalizeQuestionList(result.questions);
+          return {
+            id,
+            surveyId: typeof result.surveyId === 'string' ? result.surveyId : '',
+            title: typeof result.title === 'string' && result.title.trim() ? result.title.trim() : '问卷结果',
+            questions,
+            myAnswers: normalizeAnswerMap(result.myAnswers, questions),
+            theirAnswers: normalizeAnswerMap(result.theirAnswers, questions),
+            createdAt: clampNumber(result.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+        .filter((result) => result.questions.length)
+    : [];
+}
+
+function normalizeRecords(raw) {
+  const byDate = new Map();
+  if (Array.isArray(raw)) {
+    for (const [index, record] of raw.entries()) {
+      if (!record || typeof record !== 'object') continue;
+      const date = normalizeDateValue(record.date);
+      if (!date) continue;
+      const mine = typeof record.mine === 'string' ? record.mine : '';
+      const theirs = typeof record.theirs === 'string' ? record.theirs : '';
+      if (!mine.trim() && !theirs.trim()) continue;
+      const item = {
+        id: typeof record.id === 'string' && record.id ? record.id : uid('record'),
+        date,
+        mine,
+        theirs,
+        createdAt: clampNumber(record.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+        updatedAt: clampNumber(record.updatedAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+      };
+      const existing = byDate.get(date);
+      if (!existing || item.updatedAt > existing.updatedAt) byDate.set(date, item);
+    }
+  }
+  return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function normalizeLetters(raw) {
+  const seen = new Set();
+  return Array.isArray(raw)
+    ? raw
+        .filter((letter) => letter && typeof letter === 'object')
+        .map((letter, index) => {
+          let id = typeof letter.id === 'string' && letter.id ? letter.id : uid('letter');
+          if (seen.has(id)) id = uid('letter');
+          seen.add(id);
+          const direction = letter.direction === 'them' ? 'them' : 'me';
+          const title = typeof letter.title === 'string' && letter.title.trim() ? letter.title.trim() : '无题';
+          const body = typeof letter.body === 'string' ? letter.body : '';
+          return {
+            id,
+            direction,
+            title,
+            body,
+            ts: clampNumber(letter.ts, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+            read: pickBoolean(letter.read, direction === 'me'),
+            draft: direction === 'me' && pickBoolean(letter.draft, false),
+          };
+        })
+        .filter((letter) => letter.title || letter.body)
+    : [];
+}
+
+function normalizeLetterTemplates(raw, fallback) {
+  const source = raw && typeof raw === 'object' ? raw : fallback;
+  const seenCategoryIds = new Set();
+  let categories = Array.isArray(source.categories)
+    ? source.categories
+        .filter((category) => category && typeof category === 'object')
+        .map((category, index) => {
+          let id = typeof category.id === 'string' && category.id ? category.id : uid('lcat');
+          if (seenCategoryIds.has(id)) id = uid('lcat');
+          seenCategoryIds.add(id);
+          return {
+            id,
+            name: typeof category.name === 'string' && category.name.trim() ? category.name.trim() : `分组 ${index + 1}`,
+            blocked: pickBoolean(category.blocked, false),
+            createdAt: clampNumber(category.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+    : [];
+  if (!categories.length) {
+    categories = [{ id: uid('lcat'), name: '未分组', blocked: false, createdAt: Date.now() }];
+  }
+  const categoryIds = new Set(categories.map((category) => category.id));
+  const seenItemIds = new Set();
+  const items = Array.isArray(source.items)
+    ? source.items
+        .filter((item) => item && typeof item === 'object' && typeof item.text === 'string' && item.text.trim())
+        .map((item, index) => {
+          let id = typeof item.id === 'string' && item.id ? item.id : uid('lt');
+          if (seenItemIds.has(id)) id = uid('lt');
+          seenItemIds.add(id);
+          return {
+            id,
+            text: item.text.trim(),
+            categoryId: categoryIds.has(item.categoryId) ? item.categoryId : categories[0].id,
+            blocked: pickBoolean(item.blocked, false),
+            createdAt: clampNumber(item.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+    : [];
+  return { categories, items };
+}
+
+function normalizeLetterTasks(raw) {
+  const seen = new Set();
+  return Array.isArray(raw)
+    ? raw
+        .filter((task) => task && typeof task === 'object')
+        .map((task, index) => {
+          let id = typeof task.id === 'string' && task.id ? task.id : uid('ltask');
+          if (seen.has(id)) id = uid('ltask');
+          seen.add(id);
+          return {
+            id,
+            type: task.type === 'proactive' ? 'proactive' : 'reply',
+            dueAt: clampNumber(task.dueAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+            sourceLetterId: typeof task.sourceLetterId === 'string' ? task.sourceLetterId : null,
+            createdAt: clampNumber(task.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+    : [];
 }
 
 function normalizeState(raw) {
@@ -238,6 +574,29 @@ function normalizeState(raw) {
   settings.selectedSoundId = typeof settings.selectedSoundId === 'string' ? settings.selectedSoundId : 'soft';
   settings.showName = pickBoolean(settings.showName, true);
   settings.showAvatar = pickBoolean(settings.showAvatar, true);
+  settings.stickerChance = clampNumber(settings.stickerChance, 0, 100, 18);
+  settings.stickerRandomEnabled = pickBoolean(settings.stickerRandomEnabled, true);
+  settings.surveyDelayMin = clampNumber(settings.surveyDelayMin, 0, 600, 4);
+  settings.surveyDelayMax = clampNumber(settings.surveyDelayMax, 0, 600, 12);
+  if (settings.surveyDelayMax < settings.surveyDelayMin) settings.surveyDelayMax = settings.surveyDelayMin;
+  settings.surveyAnswerChance = clampNumber(settings.surveyAnswerChance, 0, 100, 85);
+  settings.surveyStrategy = ['random', 'preset'].includes(settings.surveyStrategy) ? settings.surveyStrategy : 'random';
+  settings.recordAutoEnabled = pickBoolean(settings.recordAutoEnabled, false);
+  settings.recordAutoSource = ['random', 'cards'].includes(settings.recordAutoSource) ? settings.recordAutoSource : 'random';
+  settings.letterReplyEnabled = pickBoolean(settings.letterReplyEnabled, true);
+  settings.letterReplyMin = clampNumber(settings.letterReplyMin, 1, 1440, 10);
+  settings.letterReplyMax = clampNumber(settings.letterReplyMax, 1, 1440, 45);
+  if (settings.letterReplyMax < settings.letterReplyMin) settings.letterReplyMax = settings.letterReplyMin;
+  settings.letterReplyUnit = ['minutes', 'hours'].includes(settings.letterReplyUnit) ? settings.letterReplyUnit : 'minutes';
+  settings.letterProactiveEnabled = pickBoolean(settings.letterProactiveEnabled, false);
+  settings.letterProactiveMode = ['interval', 'daily'].includes(settings.letterProactiveMode) ? settings.letterProactiveMode : 'interval';
+  settings.letterProactiveMin = clampNumber(settings.letterProactiveMin, 1, 1440, 2);
+  settings.letterProactiveMax = clampNumber(settings.letterProactiveMax, 1, 1440, 6);
+  if (settings.letterProactiveMax < settings.letterProactiveMin) settings.letterProactiveMax = settings.letterProactiveMin;
+  settings.letterProactiveUnit = ['minutes', 'hours'].includes(settings.letterProactiveUnit) ? settings.letterProactiveUnit : 'hours';
+  settings.letterDailyChance = clampNumber(settings.letterDailyChance, 0, 100, 35);
+  settings.letterContentSource = ['templates', 'cards', 'mix'].includes(settings.letterContentSource) ? settings.letterContentSource : 'mix';
+  settings.letterNotify = pickBoolean(settings.letterNotify, true);
 
   const profile = { ...base.profile, ...(raw.profile && typeof raw.profile === 'object' ? raw.profile : {}) };
   profile.contactName = typeof profile.contactName === 'string' ? profile.contactName : '林';
@@ -285,10 +644,17 @@ function normalizeState(raw) {
         })
     : [];
 
+  const stickers = normalizeStickers(raw.stickers);
+  const seenMessageIds = new Set();
   const messages = Array.isArray(raw.messages)
     ? raw.messages
-        .filter((message) => message && typeof message === 'object' && (message.side === 'me' || message.side === 'them') && typeof message.text === 'string')
-        .map((message) => {
+        .filter((message) => message && typeof message === 'object' && (message.side === 'me' || message.side === 'them'))
+        .map((message, index) => {
+          let id = typeof message.id === 'string' && message.id ? message.id : uid('msg');
+          if (seenMessageIds.has(id)) id = uid('msg');
+          seenMessageIds.add(id);
+          const type = ['text', 'sticker', 'survey', 'record'].includes(message.type) ? message.type : 'text';
+          const text = typeof message.text === 'string' ? message.text : '';
           let quote = null;
           if (message.quote && typeof message.quote === 'object' && typeof message.quote.text === 'string') {
             quote = {
@@ -296,15 +662,46 @@ function normalizeState(raw) {
               side: message.quote.side === 'me' ? 'me' : 'them',
             };
           }
-          return {
-            id: typeof message.id === 'string' && message.id ? message.id : uid('msg'),
+          const base = {
+            id,
             side: message.side,
-            text: message.text,
-            ts: clampNumber(message.ts, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+            type,
+            text,
+            ts: clampNumber(message.ts, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
             read: pickBoolean(message.read, message.side === 'them'),
             quote,
           };
+          if (type === 'sticker') {
+            const stickerId = typeof message.stickerId === 'string' ? message.stickerId : '';
+            let data = typeof message.data === 'string' && message.data.startsWith('data:image') ? message.data : '';
+            if (!data && stickerId) {
+              const sticker = stickers.find((item) => item.id === stickerId);
+              if (sticker) data = sticker.data;
+            }
+            if (!data) return null;
+            return { ...base, stickerId, data };
+          }
+          if (type === 'survey') {
+            const survey = normalizeSurveyMessage(message.survey, base.ts);
+            if (!survey) return null;
+            return { ...base, survey };
+          }
+          if (type === 'record') {
+            const rawRecord = message.record && typeof message.record === 'object' ? message.record : {};
+            const date = normalizeDateValue(rawRecord.date) || dateKey(base.ts);
+            return {
+              ...base,
+              record: {
+                date,
+                mine: typeof rawRecord.mine === 'string' ? rawRecord.mine : '',
+                theirs: typeof rawRecord.theirs === 'string' ? rawRecord.theirs : '',
+              },
+            };
+          }
+          if (!text.trim()) return null;
+          return base;
         })
+        .filter(Boolean)
     : [];
 
   const sounds = Array.isArray(raw.sounds)
@@ -325,6 +722,16 @@ function normalizeState(raw) {
 
   const runtime = { ...base.runtime, ...(raw.runtime && typeof raw.runtime === 'object' ? raw.runtime : {}) };
   runtime.nextProactiveAt = Number.isFinite(Number(runtime.nextProactiveAt)) ? Number(runtime.nextProactiveAt) : null;
+  runtime.nextLetterProactiveAt = Number.isFinite(Number(runtime.nextLetterProactiveAt)) ? Number(runtime.nextLetterProactiveAt) : null;
+  runtime.lastLetterDailyKey = typeof runtime.lastLetterDailyKey === 'string' ? runtime.lastLetterDailyKey : '';
+  runtime.lastRecordAutoKey = typeof runtime.lastRecordAutoKey === 'string' ? runtime.lastRecordAutoKey : '';
+
+  const questionnaires = Array.isArray(raw.questionnaires) ? normalizeQuestionnaires(raw.questionnaires) : base.questionnaires;
+  const questionnaireResults = normalizeSurveyResults(raw.questionnaireResults);
+  const records = normalizeRecords(raw.records);
+  const letters = normalizeLetters(raw.letters);
+  const letterTemplates = normalizeLetterTemplates(raw.letterTemplates, base.letterTemplates);
+  const letterTasks = normalizeLetterTasks(raw.letterTasks);
 
   return {
     version: APP_VERSION,
@@ -333,6 +740,13 @@ function normalizeState(raw) {
     cards: { categories, items },
     messages,
     sounds,
+    stickers,
+    questionnaires,
+    questionnaireResults,
+    records,
+    letters,
+    letterTemplates,
+    letterTasks,
     runtime,
   };
 }
@@ -501,7 +915,7 @@ function formatTime(timestamp) {
 
 function dateKey(timestamp) {
   const date = new Date(timestamp);
-  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 function formatDateSeparator(timestamp) {
@@ -537,13 +951,16 @@ function avatarHTML(avatar, name, extraClass = '') {
 }
 
 function openScreen(name) {
-  if (!['chat', 'cards', 'profile', 'settings'].includes(name)) return;
+  if (!['chat', 'cards', 'surveys', 'records', 'letters', 'profile', 'settings'].includes(name)) return;
   closeModal(true);
   if (name === 'chat') {
     markAllUserMessagesRead();
     renderChat({ forceScroll: true });
   }
   if (name === 'cards') renderCards();
+  if (name === 'surveys') renderSurveys();
+  if (name === 'records') renderRecords();
+  if (name === 'letters') renderLetters();
   if (name === 'profile') renderProfile();
   if (name === 'settings') renderSettings();
   document.querySelectorAll('.app-screen').forEach((screen) => {
@@ -853,6 +1270,40 @@ function quoteMarkup(quote) {
   return `<div class="quote">${escapeHTML(who)}：${escapeHTML(quote.text)}</div>`;
 }
 
+function messageQuoteText(message) {
+  if (message.type === 'sticker') return '[表情]';
+  if (message.type === 'survey') return `问卷：${message.survey ? message.survey.title : ''}`;
+  if (message.type === 'record') return `记录：${message.record ? message.record.date : ''}`;
+  return message.text || '';
+}
+
+function surveyMessageStatus(message) {
+  const survey = message.survey;
+  if (!survey) return '';
+  const myDone = isAnswerMapComplete(survey.myAnswers, survey.questions);
+  if (survey.resultId || (myDone && survey.theirDone)) return '查看结果';
+  if (myDone) return '已填写 · 等待对方';
+  if (survey.theirDone) return '对方已填写 · 点击填写';
+  return '点击填写';
+}
+
+function messageBubbleContent(message) {
+  const quote = quoteMarkup(message.quote);
+  if (message.type === 'sticker') {
+    return `${quote}<img src="${escapeHTML(message.data)}" alt="表情">`;
+  }
+  if (message.type === 'survey') {
+    const survey = message.survey || {};
+    return `${quote}<div class="survey-kicker">问卷</div><strong class="survey-card-title">${escapeHTML(survey.title || '问卷')}</strong>${survey.desc ? `<p class="survey-card-desc">${escapeHTML(survey.desc)}</p>` : ''}<span class="survey-card-status">${escapeHTML(surveyMessageStatus(message))}</span>`;
+  }
+  if (message.type === 'record') {
+    const record = message.record || {};
+    const preview = [record.mine, record.theirs].map((item) => String(item || '').trim()).filter(Boolean).join(' / ');
+    return `${quote}<span class="record-card-date">${escapeHTML(record.date || '')}</span><strong class="record-card-title">今日记录</strong>${preview ? `<p class="record-card-copy">${escapeHTML(preview)}</p>` : ''}`;
+  }
+  return `${quote}${escapeHTML(message.text)}`;
+}
+
 function messageMarkup(message, { showName = state.settings.showName } = {}) {
   const isMe = message.side === 'me';
   const showAvatar = state.settings.showAvatar;
@@ -864,16 +1315,20 @@ function messageMarkup(message, { showName = state.settings.showName } = {}) {
   const readLabel = state.settings.showRead && isMe && message.read
     ? `<span class="meta-read${readClass}">${escapeHTML(state.settings.readLabel || '已读')}</span>`
     : '';
+  const bubbleClass = message.type === 'sticker' ? ' sticker-bubble' : message.type === 'survey' ? ' survey-bubble' : message.type === 'record' ? ' record-bubble' : '';
+  const saveButton = isMe && message.type === 'text'
+    ? `<button class="meta-action" type="button" data-meta-action="save" data-id="${message.id}" aria-label="存入字卡">${ICONS.card}</button>`
+    : '';
   return `
     <div class="msg-row ${isMe ? 'me' : 'them'}${revealed ? ' reveal' : ''}${always ? ' meta-always' : ''}" data-message-id="${message.id}">
       ${avatar}
       <div class="msg-stack">
         ${showName ? `<span class="msg-name">${escapeHTML(name || (isMe ? '我' : '对方'))}</span>` : ''}
-        <div class="bubble" role="button" tabindex="0" data-bubble-id="${message.id}">${quoteMarkup(message.quote)}${escapeHTML(message.text)}</div>
+        <div class="bubble${bubbleClass}" role="button" tabindex="0" data-bubble-id="${message.id}">${messageBubbleContent(message)}</div>
         <div class="msg-meta">
           <span class="meta-time">${formatTime(message.ts)}</span>
           ${readLabel}
-          ${isMe ? `<button class="meta-action" type="button" data-meta-action="save" data-id="${message.id}" aria-label="存入字卡">${ICONS.card}</button>` : ''}
+          ${saveButton}
           <button class="meta-action" type="button" data-meta-action="delete" data-id="${message.id}" aria-label="删除消息">${ICONS.trash}</button>
         </div>
       </div>
@@ -945,6 +1400,7 @@ function sendUserMessage() {
   const message = {
     id: uid('msg'),
     side: 'me',
+    type: 'text',
     text,
     ts: Date.now(),
     read: false,
@@ -988,7 +1444,7 @@ function pickQuote() {
   const userMessages = state.messages.filter((message) => message.side === 'me').slice(-10);
   if (!userMessages.length) return null;
   const message = userMessages[randomInt(0, userMessages.length - 1)];
-  return { text: message.text, side: 'me' };
+  return { text: messageQuoteText(message), side: 'me' };
 }
 
 function pickReplyCards() {
@@ -998,10 +1454,17 @@ function pickReplyCards() {
   return shuffle(pool).slice(0, count);
 }
 
+function pickIncomingSticker() {
+  if (!state.settings.stickerRandomEnabled || !state.stickers.length) return null;
+  if (!randomChance(state.settings.stickerChance)) return null;
+  return state.stickers[randomInt(0, state.stickers.length - 1)];
+}
+
 function startReply() {
   if (replyPending) return;
-  const pool = activeCards();
-  if (!pool.length) {
+  const hasCards = activeCards().length > 0;
+  const hasSticker = state.settings.stickerRandomEnabled && state.stickers.length > 0;
+  if (!hasCards && !hasSticker) {
     toast('字卡库中没有可用内容');
     return;
   }
@@ -1021,25 +1484,39 @@ function startReply() {
   }, delay);
 }
 
-function deliverReply() {
-  const cards = pickReplyCards();
+function emitReplySequence(cards, sticker, quote, onDone) {
+  const finish = () => {
+    if (sticker) {
+      const timer = setTimeout(() => {
+        addIncomingSticker(sticker);
+        onDone();
+      }, randomInt(420, 950));
+      sequenceTimers.push(timer);
+    } else {
+      onDone();
+    }
+  };
   if (!cards.length) {
-    finishReply();
+    if (sticker) {
+      playMessageSound();
+      addIncomingSticker(sticker, quote);
+      onDone();
+    } else {
+      onDone();
+    }
     return;
   }
-  const quote = pickQuote();
   playMessageSound();
   if (state.settings.consecutiveEnabled) {
     const separator = ['，', '；', '、', '。', ' / ', ' · '][randomInt(0, 5)];
-    const text = cards.map((card) => card.text).join(separator);
-    addIncomingMessage(text, quote);
-    finishReply();
+    addIncomingMessage(cards.map((card) => card.text).join(separator), quote);
+    finish();
     return;
   }
   let index = 0;
   const next = () => {
     if (index >= cards.length) {
-      finishReply();
+      finish();
       return;
     }
     addIncomingMessage(cards[index].text, index === 0 ? quote : null);
@@ -1047,16 +1524,27 @@ function deliverReply() {
     if (index < cards.length) {
       sequenceTimers.push(setTimeout(next, randomInt(480, 1100)));
     } else {
-      finishReply();
+      finish();
     }
   };
   next();
+}
+
+function deliverReply() {
+  const cards = pickReplyCards();
+  const sticker = pickIncomingSticker();
+  if (!cards.length && !sticker) {
+    finishReply();
+    return;
+  }
+  emitReplySequence(cards, sticker, pickQuote(), finishReply);
 }
 
 function addIncomingMessage(text, quote = null) {
   const message = {
     id: uid('msg'),
     side: 'them',
+    type: 'text',
     text,
     ts: Date.now(),
     read: true,
@@ -1067,6 +1555,104 @@ function addIncomingMessage(text, quote = null) {
   persist();
   if (ui.screen === 'chat') renderChat({ forceScroll: true });
   notifyIncoming(text);
+}
+
+function addIncomingSticker(sticker, quote = null) {
+  const message = {
+    id: uid('msg'),
+    side: 'them',
+    type: 'sticker',
+    text: '',
+    stickerId: sticker.id,
+    data: sticker.data,
+    ts: Date.now(),
+    read: true,
+    quote,
+  };
+  state.messages.push(message);
+  markAllUserMessagesRead();
+  persist();
+  if (ui.screen === 'chat') renderChat({ forceScroll: true });
+  notifyIncoming('发来一张表情');
+}
+
+function sendStickerMessage(sticker) {
+  const message = {
+    id: uid('msg'),
+    side: 'me',
+    type: 'sticker',
+    text: '',
+    stickerId: sticker.id,
+    data: sticker.data,
+    ts: Date.now(),
+    read: false,
+    quote: null,
+  };
+  state.messages.push(message);
+  playMessageSound();
+  persist();
+  if (ui.screen !== 'chat') openScreen('chat');
+  renderChat({ forceScroll: true });
+  scheduleReadReceipt(message.id);
+  startReply();
+}
+
+function sendSurveyToChat(survey) {
+  const questions = normalizeQuestionList(survey.questions);
+  if (!questions.length) {
+    toast('问卷还没有问题');
+    return;
+  }
+  const now = Date.now();
+  const min = Math.max(0, Number(state.settings.surveyDelayMin) || 0);
+  const max = Math.max(min, Number(state.settings.surveyDelayMax) || min);
+  const message = {
+    id: uid('msg'),
+    side: 'me',
+    type: 'survey',
+    text: '',
+    ts: now,
+    read: false,
+    quote: null,
+    survey: {
+      surveyId: survey.id,
+      title: survey.title,
+      desc: survey.desc,
+      questions,
+      myAnswers: {},
+      theirAnswers: {},
+      theirDone: false,
+      dueAt: now + randomInt(min * 1000, max * 1000),
+      resultId: '',
+    },
+  };
+  state.messages.push(message);
+  persist();
+  toast('问卷已发送到对话');
+  openScreen('chat');
+  renderChat({ forceScroll: true });
+}
+
+function sendRecordToChat(record) {
+  const message = {
+    id: uid('msg'),
+    side: 'me',
+    type: 'record',
+    text: '',
+    ts: Date.now(),
+    read: false,
+    quote: null,
+    record: {
+      date: record.date,
+      mine: record.mine,
+      theirs: record.theirs,
+    },
+  };
+  state.messages.push(message);
+  persist();
+  toast('记录已发送到对话');
+  openScreen('chat');
+  renderChat({ forceScroll: true });
 }
 
 function finishReply() {
@@ -1105,7 +1691,13 @@ function openMessageActions(messageId) {
   const message = state.messages.find((item) => item.id === messageId);
   if (!message) return;
   const actions = [];
-  if (message.side === 'me') {
+  if (message.type === 'survey') {
+    actions.push({ label: '查看问卷', icon: 'card', run: () => openSurveyMessage(message) });
+  }
+  if (message.type === 'record') {
+    actions.push({ label: '查看记录', icon: 'card', run: () => openRecordMessage(message) });
+  }
+  if (message.side === 'me' && message.type === 'text') {
     actions.push({ label: '存入字卡', icon: 'card', run: () => openCardFromMessage(message) });
   }
   actions.push({ label: '删除这条', icon: 'trash', danger: true, run: () => deleteMessage(message.id) });
@@ -1166,6 +1758,15 @@ function handleChatClick(event) {
   ui.revealedMeta.add(message.id);
   const row = bubble.closest('.msg-row');
   if (row) row.classList.add('reveal');
+  if (message.type === 'survey') {
+    openSurveyMessage(message);
+    return;
+  }
+  if (message.type === 'record') {
+    openRecordMessage(message);
+    return;
+  }
+  if (message.type === 'sticker') return;
   if (message.side === 'me') {
     openCardFromMessage(message);
   }
@@ -1220,6 +1821,7 @@ function bindChatInteractions() {
     els.chatMessages.addEventListener(name, clearPressTimer);
   });
   els.chatMenuBtn.addEventListener('click', openChatMenu);
+  els.stickerBtn.addEventListener('click', openStickerPanel);
   els.talkBtn.addEventListener('click', startReply);
   els.composer.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -1943,6 +2545,16 @@ async function setSettingToggle(key) {
   syncToggle(key);
   persist();
   if (key === 'proactiveEnabled') scheduleProactive(true);
+  if (key === 'letterProactiveEnabled') {
+    scheduleLetterProactive(true);
+    if (!state.settings.letterProactiveEnabled) {
+      state.runtime.nextLetterProactiveAt = null;
+      persist();
+    }
+  }
+  if (key === 'recordAutoEnabled' && state.settings.recordAutoEnabled) {
+    autoGenerateRecordToday();
+  }
   if (key === 'showName' || key === 'showAvatar') {
     if (ui.screen === 'chat') renderChat();
   }
@@ -2026,6 +2638,23 @@ function renderSoundList() {
 function renderSettings() {
   const settings = state.settings;
   const background = settings.chatBackground;
+  const letterProactiveFields = settings.letterProactiveMode === 'daily'
+    ? `<div class="setting-stack">
+        <div class="setting-stack-head"><label>每日概率</label><output data-output="letterDailyChance">${Math.round(settings.letterDailyChance)}%</output></div>
+        <input class="range" type="range" min="0" max="100" value="${settings.letterDailyChance}" data-field="letterDailyChance" style="--range-progress:${rangeProgress(settings.letterDailyChance, 0, 100)}">
+      </div>`
+    : `<div class="setting-stack">
+        <div class="setting-stack-head"><label>间隔</label></div>
+        <div class="inline-range">
+          <input class="number-input" type="number" min="1" max="1440" value="${settings.letterProactiveMin}" data-field="letterProactiveMin">
+          <span>—</span>
+          <input class="number-input" type="number" min="1" max="1440" value="${settings.letterProactiveMax}" data-field="letterProactiveMax">
+          <select class="quiet-select" data-field="letterProactiveUnit">
+            <option value="minutes"${settings.letterProactiveUnit === 'minutes' ? ' selected' : ''}>分钟</option>
+            <option value="hours"${settings.letterProactiveUnit === 'hours' ? ' selected' : ''}>小时</option>
+          </select>
+        </div>
+      </div>`;
   els.settingsBody.innerHTML = `
     <section class="settings-section">
       <h2 class="settings-title">对话</h2>
@@ -2140,6 +2769,98 @@ function renderSettings() {
     </section>
 
     <section class="settings-section">
+      <h2 class="settings-title">表情</h2>
+      <div class="settings-card">
+        <div class="toggle-grid settings-toggle-grid">
+          <div class="toggle-cell"><span>随机表情</span>${switchMarkup('stickerRandomEnabled', '随机表情')}</div>
+          <div class="toggle-cell"><span>表情管理</span><button class="mini-button" type="button" data-action="manage-stickers">打开</button></div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>发送概率</label><output data-output="stickerChance">${Math.round(settings.stickerChance)}%</output></div>
+          <input class="range" type="range" min="0" max="100" value="${settings.stickerChance}" data-field="stickerChance" style="--range-progress:${rangeProgress(settings.stickerChance, 0, 100)}">
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">问卷</h2>
+      <div class="settings-card">
+        <div class="setting-row">
+          <span class="setting-label">回答延迟</span>
+          <div class="inline-range">
+            <input class="number-input" type="number" min="0" max="600" value="${settings.surveyDelayMin}" data-field="surveyDelayMin">
+            <span>—</span>
+            <input class="number-input" type="number" min="0" max="600" value="${settings.surveyDelayMax}" data-field="surveyDelayMax">
+            <span>秒</span>
+          </div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>回答概率</label><output data-output="surveyAnswerChance">${Math.round(settings.surveyAnswerChance)}%</output></div>
+          <input class="range" type="range" min="0" max="100" value="${settings.surveyAnswerChance}" data-field="surveyAnswerChance" style="--range-progress:${rangeProgress(settings.surveyAnswerChance, 0, 100)}">
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>回答方式</label></div>
+          <div class="segmented">
+            <button type="button" data-survey-strategy="random" class="${settings.surveyStrategy === 'random' ? 'is-active' : ''}">随机</button>
+            <button type="button" data-survey-strategy="preset" class="${settings.surveyStrategy === 'preset' ? 'is-active' : ''}">预设</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">记录</h2>
+      <div class="settings-card">
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>对方记录</label>${switchMarkup('recordAutoEnabled', '对方记录')}</div>
+          <div class="segmented">
+            <button type="button" data-record-source="random" class="${settings.recordAutoSource === 'random' ? 'is-active' : ''}">随机文字</button>
+            <button type="button" data-record-source="cards" class="${settings.recordAutoSource === 'cards' ? 'is-active' : ''}">字卡提取</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">信箱</h2>
+      <div class="settings-card">
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>对方回信</label>${switchMarkup('letterReplyEnabled', '对方回信')}</div>
+          <div class="inline-range">
+            <span>延迟</span>
+            <input class="number-input" type="number" min="1" max="1440" value="${settings.letterReplyMin}" data-field="letterReplyMin">
+            <span>—</span>
+            <input class="number-input" type="number" min="1" max="1440" value="${settings.letterReplyMax}" data-field="letterReplyMax">
+            <select class="quiet-select" data-field="letterReplyUnit">
+              <option value="minutes"${settings.letterReplyUnit === 'minutes' ? ' selected' : ''}>分钟</option>
+              <option value="hours"${settings.letterReplyUnit === 'hours' ? ' selected' : ''}>小时</option>
+            </select>
+          </div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>主动来信</label>${switchMarkup('letterProactiveEnabled', '主动来信')}</div>
+          <div class="segmented">
+            <button type="button" data-letter-mode="interval" class="${settings.letterProactiveMode === 'interval' ? 'is-active' : ''}">按间隔</button>
+            <button type="button" data-letter-mode="daily" class="${settings.letterProactiveMode === 'daily' ? 'is-active' : ''}">按概率</button>
+          </div>
+          ${letterProactiveFields}
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>内容来源</label></div>
+          <div class="segmented">
+            <button type="button" data-letter-source="templates" class="${settings.letterContentSource === 'templates' ? 'is-active' : ''}">模板</button>
+            <button type="button" data-letter-source="cards" class="${settings.letterContentSource === 'cards' ? 'is-active' : ''}">字卡</button>
+            <button type="button" data-letter-source="mix" class="${settings.letterContentSource === 'mix' ? 'is-active' : ''}">混合</button>
+          </div>
+        </div>
+        <div class="toggle-grid settings-toggle-grid">
+          <div class="toggle-cell"><span>未读通知</span>${switchMarkup('letterNotify', '未读通知')}</div>
+          <div class="toggle-cell"><span>信件模板</span><button class="mini-button" type="button" data-action="manage-letter-templates">打开</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
       <h2 class="settings-title">数据</h2>
       <div class="settings-card">
         <div class="data-grid">
@@ -2239,6 +2960,79 @@ function handleSettingInput(input, commit = false) {
   if (key === 'readLabel') {
     state.settings.readLabel = input.value || '已读';
     persist();
+    return;
+  }
+  if (key === 'stickerChance') {
+    state.settings.stickerChance = clampNumber(input.value, 0, 100, 18);
+    paintRange(input);
+    updateOutput('stickerChance', `${Math.round(state.settings.stickerChance)}%`);
+    persist();
+    return;
+  }
+  if (key === 'surveyDelayMin' || key === 'surveyDelayMax') {
+    if (!commit) return;
+    let value = clampNumber(input.value, 0, 600, state.settings[key]);
+    if (key === 'surveyDelayMin' && value > state.settings.surveyDelayMax) state.settings.surveyDelayMax = value;
+    if (key === 'surveyDelayMax' && value < state.settings.surveyDelayMin) state.settings.surveyDelayMin = value;
+    state.settings[key] = value;
+    const minInput = els.settingsBody.querySelector('[data-field="surveyDelayMin"]');
+    const maxInput = els.settingsBody.querySelector('[data-field="surveyDelayMax"]');
+    if (minInput) minInput.value = Math.round(state.settings.surveyDelayMin);
+    if (maxInput) maxInput.value = Math.round(state.settings.surveyDelayMax);
+    persist();
+    return;
+  }
+  if (key === 'surveyAnswerChance') {
+    state.settings.surveyAnswerChance = clampNumber(input.value, 0, 100, 85);
+    paintRange(input);
+    updateOutput('surveyAnswerChance', `${Math.round(state.settings.surveyAnswerChance)}%`);
+    persist();
+    return;
+  }
+  if (key === 'letterReplyMin' || key === 'letterReplyMax') {
+    if (!commit) return;
+    let value = clampNumber(input.value, 1, 1440, state.settings[key]);
+    if (key === 'letterReplyMin' && value > state.settings.letterReplyMax) state.settings.letterReplyMax = value;
+    if (key === 'letterReplyMax' && value < state.settings.letterReplyMin) state.settings.letterReplyMin = value;
+    state.settings[key] = value;
+    const minInput = els.settingsBody.querySelector('[data-field="letterReplyMin"]');
+    const maxInput = els.settingsBody.querySelector('[data-field="letterReplyMax"]');
+    if (minInput) minInput.value = Math.round(state.settings.letterReplyMin);
+    if (maxInput) maxInput.value = Math.round(state.settings.letterReplyMax);
+    persist();
+    return;
+  }
+  if (key === 'letterReplyUnit') {
+    state.settings.letterReplyUnit = input.value === 'hours' ? 'hours' : 'minutes';
+    persist();
+    return;
+  }
+  if (key === 'letterProactiveMin' || key === 'letterProactiveMax') {
+    if (!commit) return;
+    let value = clampNumber(input.value, 1, 1440, state.settings[key]);
+    if (key === 'letterProactiveMin' && value > state.settings.letterProactiveMax) state.settings.letterProactiveMax = value;
+    if (key === 'letterProactiveMax' && value < state.settings.letterProactiveMin) state.settings.letterProactiveMin = value;
+    state.settings[key] = value;
+    const minInput = els.settingsBody.querySelector('[data-field="letterProactiveMin"]');
+    const maxInput = els.settingsBody.querySelector('[data-field="letterProactiveMax"]');
+    if (minInput) minInput.value = Math.round(state.settings.letterProactiveMin);
+    if (maxInput) maxInput.value = Math.round(state.settings.letterProactiveMax);
+    persist();
+    scheduleLetterProactive(true);
+    return;
+  }
+  if (key === 'letterProactiveUnit') {
+    state.settings.letterProactiveUnit = input.value === 'minutes' ? 'minutes' : 'hours';
+    persist();
+    scheduleLetterProactive(true);
+    return;
+  }
+  if (key === 'letterDailyChance') {
+    state.settings.letterDailyChance = clampNumber(input.value, 0, 100, 35);
+    paintRange(input);
+    updateOutput('letterDailyChance', `${Math.round(state.settings.letterDailyChance)}%`);
+    persist();
+    return;
   }
 }
 
@@ -2329,6 +3123,35 @@ function bindSettingsInteractions() {
       setReadStyle(readStyleButton.dataset.readStyle);
       return;
     }
+    const surveyStrategy = event.target.closest('[data-survey-strategy]');
+    if (surveyStrategy) {
+      state.settings.surveyStrategy = surveyStrategy.dataset.surveyStrategy === 'preset' ? 'preset' : 'random';
+      persist();
+      renderSettings();
+      return;
+    }
+    const recordSource = event.target.closest('[data-record-source]');
+    if (recordSource) {
+      state.settings.recordAutoSource = recordSource.dataset.recordSource === 'cards' ? 'cards' : 'random';
+      persist();
+      renderSettings();
+      return;
+    }
+    const letterMode = event.target.closest('[data-letter-mode]');
+    if (letterMode) {
+      state.settings.letterProactiveMode = letterMode.dataset.letterMode === 'daily' ? 'daily' : 'interval';
+      persist();
+      scheduleLetterProactive(true);
+      renderSettings();
+      return;
+    }
+    const letterSource = event.target.closest('[data-letter-source]');
+    if (letterSource) {
+      state.settings.letterContentSource = ['templates', 'cards', 'mix'].includes(letterSource.dataset.letterSource) ? letterSource.dataset.letterSource : 'mix';
+      persist();
+      renderSettings();
+      return;
+    }
     const action = event.target.closest('[data-action]');
     if (action) {
       const name = action.dataset.action;
@@ -2342,6 +3165,8 @@ function bindSettingsInteractions() {
       if (name === 'import-all') importAllData();
       if (name === 'export-cards') exportCardsTxt();
       if (name === 'import-cards') importCardsTxt();
+      if (name === 'manage-stickers') openStickerPanel();
+      if (name === 'manage-letter-templates') openLetterTemplateLibrary();
       if (name === 'reset-all') resetAllData();
       return;
     }
@@ -2357,6 +3182,1887 @@ function bindSettingsInteractions() {
     const field = event.target.closest('[data-field]');
     if (!field) return;
     handleSettingInput(field, true);
+  });
+}
+
+/* Stickers */
+
+function stickerGridMarkup() {
+  if (!state.stickers.length) {
+    return '<div class="sticker-empty">还没有表情，上传一张吧</div>';
+  }
+  return state.stickers.map((sticker) => `
+    <div class="sticker-tile">
+      <button class="sticker-send" type="button" data-sticker-send="${sticker.id}" aria-label="发送表情">
+        <img src="${escapeHTML(sticker.data)}" alt="">
+      </button>
+      <button class="sticker-delete" type="button" data-sticker-delete="${sticker.id}" aria-label="删除表情">${ICONS.close}</button>
+    </div>`).join('');
+}
+
+function refreshStickerPanel(sheet) {
+  const grid = sheet.querySelector('[data-sticker-grid]');
+  if (grid) grid.innerHTML = stickerGridMarkup();
+}
+
+function checkStickerStorage() {
+  const total = state.stickers.reduce((sum, sticker) => sum + sticker.data.length, 0);
+  if (total > 3.5 * 1024 * 1024) toast('表情占用较大，请留意存储空间');
+}
+
+function uploadStickerFiles(sheet) {
+  pickFile({ accept: 'image/*', multiple: true, onFiles: async (files) => {
+    let added = 0;
+    for (const file of files) {
+      if (file.size > 4 * 1024 * 1024) {
+        toast(`「${file.name}」过大`);
+        continue;
+      }
+      try {
+        const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const data = await compressImage(file, { maxSize: 256, quality: 0.7, type });
+        state.stickers.push({
+          id: uid('sticker'),
+          name: file.name.replace(/\.[^.]+$/, '') || '表情',
+          data,
+          createdAt: Date.now(),
+        });
+        added += 1;
+      } catch (error) {
+        // Skip unreadable images.
+      }
+    }
+    if (added) {
+      persist();
+      refreshStickerPanel(sheet);
+      checkStickerStorage();
+      toast(`已添加 ${added} 个表情`);
+    }
+  } });
+}
+
+async function deleteSticker(stickerId) {
+  const sticker = state.stickers.find((item) => item.id === stickerId);
+  if (!sticker) return;
+  const confirmed = await openConfirm({ title: '删除表情', text: '这个表情将从表情库中移除。', confirmText: '删除', danger: true });
+  if (!confirmed) return;
+  state.stickers = state.stickers.filter((item) => item.id !== stickerId);
+  persist();
+  openStickerPanel();
+  if (ui.screen === 'settings') renderSettings();
+  toast('已删除');
+}
+
+function exportStickersJson() {
+  if (!state.stickers.length) {
+    toast('还没有表情');
+    return;
+  }
+  const payload = {
+    app: 'yuyin-stickers',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    stickers: state.stickers,
+  };
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-stickers-${dateStamp()}.json`, 'application/json');
+  toast('表情已导出');
+}
+
+function importStickersJson() {
+  pickFile({ accept: '.json,application/json', onFiles: async (files) => {
+    let payload;
+    try {
+      payload = JSON.parse(await readFileAsText(files[0]));
+    } catch (error) {
+      toast('文件无法读取');
+      return;
+    }
+    const incoming = payload && payload.data ? payload.data : payload;
+    const rawStickers = Array.isArray(incoming.stickers) ? incoming.stickers : [];
+    const stickers = normalizeStickers(rawStickers);
+    if (!stickers.length) {
+      toast('没有可导入的表情');
+      return;
+    }
+    const confirmed = await openConfirm({ title: '导入表情', text: '表情会加入现有表情库。', confirmText: '导入' });
+    if (!confirmed) return;
+    const existing = new Set(state.stickers.map((sticker) => sticker.data));
+    let added = 0;
+    for (const sticker of stickers) {
+      if (existing.has(sticker.data)) continue;
+      existing.add(sticker.data);
+      state.stickers.push(sticker);
+      added += 1;
+    }
+    persist();
+    checkStickerStorage();
+    openStickerPanel();
+    toast(added ? `已导入 ${added} 个表情` : '没有新的表情');
+  } });
+}
+
+function openStickerPanel() {
+  openSheet({
+    title: '表情',
+    body: `
+      <div class="sticker-panel-actions">
+        <button class="mini-button" type="button" data-sticker-upload>上传</button>
+        <button class="mini-button" type="button" data-sticker-random>随机</button>
+        <button class="mini-button" type="button" data-sticker-export>导出</button>
+        <button class="mini-button" type="button" data-sticker-import>导入</button>
+      </div>
+      <div class="sticker-grid" data-sticker-grid>${stickerGridMarkup()}</div>`,
+    onMount(sheet) {
+      sheet.addEventListener('click', (event) => {
+        if (event.target.closest('[data-sticker-upload]')) {
+          uploadStickerFiles(sheet);
+          return;
+        }
+        if (event.target.closest('[data-sticker-export]')) {
+          exportStickersJson();
+          return;
+        }
+        if (event.target.closest('[data-sticker-import]')) {
+          importStickersJson();
+          return;
+        }
+        if (event.target.closest('[data-sticker-random]')) {
+          if (!state.stickers.length) {
+            toast('还没有表情');
+            return;
+          }
+          const sticker = state.stickers[randomInt(0, state.stickers.length - 1)];
+          closeModal();
+          sendStickerMessage(sticker);
+          return;
+        }
+        const deleteButton = event.target.closest('[data-sticker-delete]');
+        if (deleteButton) {
+          deleteSticker(deleteButton.dataset.stickerDelete);
+          return;
+        }
+        const sendButton = event.target.closest('[data-sticker-send]');
+        if (sendButton) {
+          const sticker = state.stickers.find((item) => item.id === sendButton.dataset.stickerSend);
+          if (!sticker) return;
+          closeModal();
+          sendStickerMessage(sticker);
+        }
+      });
+    },
+  });
+}
+
+/* Surveys */
+
+function surveyItemMarkup(survey) {
+  const date = new Date(survey.updatedAt || survey.createdAt);
+  return `
+    <div class="survey-item">
+      <button class="survey-item-main" type="button" data-survey-open="${survey.id}">
+        <span class="survey-item-title">${escapeHTML(survey.title)}</span>
+        <p class="survey-item-desc">${escapeHTML(survey.desc || `${survey.questions.length} 个问题`)}</p>
+        <div class="survey-item-meta"><span>${survey.questions.length} 题</span><span>${date.getMonth() + 1}月${date.getDate()}日</span></div>
+      </button>
+      <button class="survey-item-more" type="button" data-survey-more="${survey.id}" aria-label="问卷操作">${ICONS.more}</button>
+    </div>`;
+}
+
+function surveyResultItemMarkup(result) {
+  const date = new Date(result.createdAt);
+  return `
+    <div class="result-item">
+      <button class="result-item-main" type="button" data-result-open="${result.id}">
+        <span class="result-item-title">${escapeHTML(result.title)}</span>
+        <p class="result-item-desc">${result.questions.length} 个问题 · 双方已填写</p>
+        <div class="result-item-meta"><span>${date.getMonth() + 1}月${date.getDate()}日</span><span>${formatTime(result.createdAt)}</span></div>
+      </button>
+      <button class="result-item-more" type="button" data-result-more="${result.id}" aria-label="结果操作">${ICONS.more}</button>
+    </div>`;
+}
+
+function renderSurveys() {
+  const tabs = `
+    <div class="segmented page-tabs">
+      <button type="button" data-survey-tab="library" class="${ui.surveyTab === 'library' ? 'is-active' : ''}">问卷</button>
+      <button type="button" data-survey-tab="results" class="${ui.surveyTab === 'results' ? 'is-active' : ''}">结果</button>
+    </div>`;
+  if (ui.surveyTab === 'results') {
+    const results = [...state.questionnaireResults].sort((a, b) => b.createdAt - a.createdAt);
+    els.surveyBody.innerHTML = `${tabs}${results.length
+      ? `<div class="result-list">${results.map(surveyResultItemMarkup).join('')}</div>`
+      : `<div class="empty-panel">${ICONS.card}<p>还没有结果</p></div>`}`;
+    return;
+  }
+  const query = normalizeForCompare(ui.surveySearch);
+  const surveys = state.questionnaires
+    .filter((survey) => !query || normalizeForCompare(`${survey.title} ${survey.desc}`).includes(query))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  els.surveyBody.innerHTML = `
+    ${tabs}
+    <label class="search-box" style="margin-bottom:12px">
+      ${ICONS.search}
+      <input type="search" data-survey-search placeholder="搜索问卷" value="${escapeHTML(ui.surveySearch)}" autocomplete="off">
+    </label>
+    ${surveys.length
+      ? `<div class="survey-list">${surveys.map(surveyItemMarkup).join('')}</div>`
+      : `<div class="empty-panel">${ICONS.card}<p>还没有问卷</p></div>`}`;
+}
+
+function openSurveyActions(survey) {
+  openActionSheet('问卷', [
+    { label: '发送到对话', icon: 'send', run: () => sendSurveyToChat(survey) },
+    { label: '编辑', icon: 'edit', run: () => openSurveyEditor({ survey }) },
+    { label: '复制', icon: 'card', run: () => copySurvey(survey) },
+    { label: '删除', icon: 'trash', danger: true, run: () => deleteSurvey(survey) },
+  ]);
+}
+
+function copySurvey(survey) {
+  const now = Date.now();
+  const copy = {
+    id: uid('survey'),
+    title: `${survey.title}（副本）`,
+    desc: survey.desc,
+    questions: survey.questions.map((question) => ({
+      ...question,
+      id: uid('q'),
+      options: [...question.options],
+    })),
+    createdAt: now,
+    updatedAt: now,
+  };
+  state.questionnaires.push(copy);
+  persist();
+  renderSurveys();
+  toast('已复制');
+}
+
+async function deleteSurvey(survey) {
+  const confirmed = await openConfirm({ title: '删除问卷', text: `「${survey.title}」将被删除。`, confirmText: '删除', danger: true });
+  if (!confirmed) return;
+  state.questionnaires = state.questionnaires.filter((item) => item.id !== survey.id);
+  persist();
+  renderSurveys();
+  toast('已删除');
+}
+
+function questionEditorMarkup(question, index) {
+  const typeOptions = [
+    ['single', '单选'],
+    ['multi', '多选'],
+    ['text', '文字'],
+  ].map(([value, label]) => `<option value="${value}"${question.type === value ? ' selected' : ''}>${label}</option>`).join('');
+  const options = question.type === 'text' ? '' : `
+    <div class="question-options">
+      ${question.options.map((option, optionIndex) => `
+        <div class="option-row">
+          <input class="form-input" type="text" value="${escapeHTML(option)}" data-option-index="${optionIndex}" data-q-index="${index}" placeholder="选项">
+          <button type="button" data-remove-option="${optionIndex}" data-q-index="${index}" aria-label="删除选项">${ICONS.close}</button>
+        </div>`).join('')}
+    </div>
+    <button class="mini-button" type="button" data-add-option="${index}">添加选项</button>`;
+  return `
+    <div class="question-editor" data-q-index="${index}">
+      <div class="question-editor-head">
+        <span>问题 ${index + 1}</span>
+        <button type="button" data-remove-question="${index}" aria-label="删除问题">${ICONS.trash}</button>
+      </div>
+      <input class="form-input" type="text" value="${escapeHTML(question.title)}" data-q-field="title" data-q-index="${index}" placeholder="问题内容">
+      <select class="form-select" data-q-type="${index}">${typeOptions}</select>
+      ${options}
+    </div>`;
+}
+
+function openSurveyEditor({ survey = null } = {}) {
+  const now = Date.now();
+  const draft = survey
+    ? {
+        id: survey.id,
+        title: survey.title,
+        desc: survey.desc,
+        questions: survey.questions.map((question) => ({ ...question, options: [...question.options] })),
+        createdAt: survey.createdAt,
+        updatedAt: survey.updatedAt,
+      }
+    : {
+        id: uid('survey'),
+        title: '',
+        desc: '',
+        questions: [{ id: uid('q'), type: 'single', title: '', options: ['', ''] }],
+        createdAt: now,
+        updatedAt: now,
+      };
+  openSheet({
+    title: survey ? '编辑问卷' : '新建问卷',
+    body: `
+      <div class="form-field">
+        <label class="form-label">标题</label>
+        <input class="form-input" type="text" data-survey-title value="${escapeHTML(draft.title)}" placeholder="问卷标题">
+      </div>
+      <div class="form-field">
+        <label class="form-label">说明</label>
+        <textarea class="form-textarea" data-survey-desc placeholder="想了解什么？">${escapeHTML(draft.desc)}</textarea>
+      </div>
+      <div class="question-editor-list" data-question-editors></div>
+      <button class="mini-button" type="button" data-add-question style="margin-top:10px">添加问题</button>
+      <div class="sheet-buttons">
+        <button class="button ghost" type="button" data-cancel>取消</button>
+        <button class="button primary" type="button" data-save>保存</button>
+      </div>`,
+    onMount(sheet) {
+      const list = sheet.querySelector('[data-question-editors]');
+      const renderQuestions = () => {
+        list.innerHTML = draft.questions.map(questionEditorMarkup).join('');
+      };
+      renderQuestions();
+      list.addEventListener('input', (event) => {
+        const field = event.target.closest('[data-q-field]');
+        if (field) {
+          const index = Number(field.dataset.qIndex);
+          const question = draft.questions[index];
+          if (!question) return;
+          question[field.dataset.qField] = field.value;
+          return;
+        }
+        const option = event.target.closest('[data-option-index]');
+        if (option) {
+          const index = Number(option.dataset.qIndex);
+          const optionIndex = Number(option.dataset.optionIndex);
+          const question = draft.questions[index];
+          if (!question) return;
+          question.options[optionIndex] = option.value;
+        }
+      });
+      list.addEventListener('change', (event) => {
+        const select = event.target.closest('[data-q-type]');
+        if (!select) return;
+        const index = Number(select.dataset.qType);
+        const question = draft.questions[index];
+        if (!question) return;
+        question.type = select.value;
+        if (question.type !== 'text' && question.options.length < 2) question.options = ['', ''];
+        renderQuestions();
+      });
+      list.addEventListener('click', (event) => {
+        const removeQuestion = event.target.closest('[data-remove-question]');
+        if (removeQuestion) {
+          draft.questions.splice(Number(removeQuestion.dataset.removeQuestion), 1);
+          if (!draft.questions.length) draft.questions.push({ id: uid('q'), type: 'single', title: '', options: ['', ''] });
+          renderQuestions();
+          return;
+        }
+        const addOption = event.target.closest('[data-add-option]');
+        if (addOption) {
+          const question = draft.questions[Number(addOption.dataset.addOption)];
+          if (!question) return;
+          question.options.push('');
+          renderQuestions();
+          return;
+        }
+        const removeOption = event.target.closest('[data-remove-option]');
+        if (removeOption) {
+          const question = draft.questions[Number(removeOption.dataset.qIndex)];
+          if (!question) return;
+          question.options.splice(Number(removeOption.dataset.removeOption), 1);
+          if (question.options.length < 2) question.options.push('');
+          renderQuestions();
+        }
+      });
+      sheet.querySelector('[data-add-question]').addEventListener('click', () => {
+        draft.questions.push({ id: uid('q'), type: 'single', title: '', options: ['', ''] });
+        renderQuestions();
+      });
+      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeModal());
+      sheet.querySelector('[data-save]').addEventListener('click', () => {
+        const title = sheet.querySelector('[data-survey-title]').value.trim();
+        const desc = sheet.querySelector('[data-survey-desc]').value.trim();
+        if (!title) {
+          toast('请输入标题');
+          return;
+        }
+        const questions = [];
+        for (const question of draft.questions) {
+          const cleanTitle = question.title.trim();
+          if (!cleanTitle) continue;
+          const options = question.type === 'text' ? [] : question.options.map((option) => option.trim()).filter(Boolean);
+          if (question.type !== 'text' && options.length < 2) {
+            toast('每个选择题至少需要两个选项');
+            return;
+          }
+          questions.push({
+            id: question.id || uid('q'),
+            type: question.type,
+            title: cleanTitle,
+            options,
+          });
+        }
+        if (!questions.length) {
+          toast('至少添加一个问题');
+          return;
+        }
+        const updatedAt = Date.now();
+        if (survey) {
+          survey.title = title;
+          survey.desc = desc;
+          survey.questions = questions;
+          survey.updatedAt = updatedAt;
+        } else {
+          state.questionnaires.push({ id: draft.id, title, desc, questions, createdAt: draft.createdAt, updatedAt });
+        }
+        persist();
+        renderSurveys();
+        closeModal();
+        toast(survey ? '已保存' : '已创建');
+      });
+    },
+  });
+}
+
+function surveyAnswerText(question, value) {
+  if (question.type === 'multi') return Array.isArray(value) && value.length ? value.join('、') : '—';
+  return typeof value === 'string' && value.trim() ? value : '—';
+}
+
+function surveyCompareMarkup(result) {
+  return `<div class="survey-compare">${result.questions.map((question) => `
+    <div class="survey-compare-row">
+      <p class="survey-compare-question">${escapeHTML(question.title)}</p>
+      <div class="survey-answer-line"><b>我</b><span>${escapeHTML(surveyAnswerText(question, result.myAnswers[question.id]))}</span></div>
+      <div class="survey-answer-line"><b>对方</b><span>${escapeHTML(surveyAnswerText(question, result.theirAnswers[question.id]))}</span></div>
+    </div>`).join('')}</div>`;
+}
+
+function openSurveyResult(result) {
+  openSheet({
+    title: result.title,
+    subtitle: `${result.questions.length} 个问题`,
+    body: `${surveyCompareMarkup(result)}<div class="sheet-buttons"><button class="button ghost" type="button" data-close-modal>关闭</button><button class="button danger" type="button" data-result-delete>删除结果</button></div>`,
+    onMount(sheet) {
+      const button = sheet.querySelector('[data-result-delete]');
+      if (button) {
+        button.addEventListener('click', async () => {
+          const confirmed = await openConfirm({ title: '删除结果', text: '这份问卷结果将被删除。', confirmText: '删除', danger: true });
+          if (!confirmed) return;
+          state.questionnaireResults = state.questionnaireResults.filter((item) => item.id !== result.id);
+          persist();
+          renderSurveys();
+          closeModal();
+          toast('已删除');
+        });
+      }
+    },
+  });
+}
+
+function openSurveyResultActions(result) {
+  openActionSheet('问卷结果', [
+    { label: '查看', icon: 'card', run: () => openSurveyResult(result) },
+    { label: '删除', icon: 'trash', danger: true, run: async () => {
+      const confirmed = await openConfirm({ title: '删除结果', text: '这份问卷结果将被删除。', confirmText: '删除', danger: true });
+      if (!confirmed) return;
+      state.questionnaireResults = state.questionnaireResults.filter((item) => item.id !== result.id);
+      persist();
+      renderSurveys();
+      toast('已删除');
+    } },
+  ]);
+}
+
+function openSurveyAnswerSheet(message) {
+  const survey = message.survey;
+  if (!survey) return;
+  const answers = {};
+  for (const question of survey.questions) {
+    const value = survey.myAnswers[question.id];
+    if (question.type === 'multi') answers[question.id] = Array.isArray(value) ? [...value] : [];
+    else answers[question.id] = typeof value === 'string' ? value : '';
+  }
+  const body = `${survey.questions.map((question) => {
+    if (question.type === 'text') {
+      return `
+        <div class="survey-question" data-survey-question="${question.id}">
+          <span class="survey-question-title">${escapeHTML(question.title)}</span>
+          <textarea class="survey-textarea" data-answer-text="${question.id}" placeholder="写点什么">${escapeHTML(answers[question.id] || '')}</textarea>
+        </div>`;
+    }
+    const selected = question.type === 'multi' ? answers[question.id] : [answers[question.id]];
+    return `
+      <div class="survey-question" data-survey-question="${question.id}">
+        <span class="survey-question-title">${escapeHTML(question.title)}</span>
+        <div class="survey-options">
+          ${question.options.map((option) => `<button class="survey-option${selected.includes(option) ? ' is-active' : ''}" type="button" data-answer-option="${escapeHTML(option)}" data-answer-qid="${question.id}">${escapeHTML(option)}</button>`).join('')}
+        </div>
+      </div>`;
+  }).join('')}<div class="sheet-buttons"><button class="button ghost" type="button" data-cancel>取消</button><button class="button primary" type="button" data-save>提交</button></div>`;
+  openSheet({
+    title: survey.title,
+    subtitle: survey.desc,
+    body,
+    onMount(sheet) {
+      sheet.addEventListener('click', (event) => {
+        const option = event.target.closest('[data-answer-option]');
+        if (!option) return;
+        const question = survey.questions.find((item) => item.id === option.dataset.answerQid);
+        if (!question) return;
+        const value = option.dataset.answerOption;
+        if (question.type === 'multi') {
+          const list = Array.isArray(answers[question.id]) ? answers[question.id] : [];
+          const index = list.indexOf(value);
+          if (index >= 0) list.splice(index, 1);
+          else list.push(value);
+          answers[question.id] = list;
+        } else {
+          answers[question.id] = value;
+        }
+        const container = option.closest('[data-survey-question]');
+        if (container) {
+          container.querySelectorAll('[data-answer-option]').forEach((button) => {
+            const selected = question.type === 'multi'
+              ? answers[question.id].includes(button.dataset.answerOption)
+              : answers[question.id] === button.dataset.answerOption;
+            button.classList.toggle('is-active', selected);
+          });
+        }
+      });
+      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeModal());
+      sheet.querySelector('[data-save]').addEventListener('click', () => {
+        sheet.querySelectorAll('[data-answer-text]').forEach((textarea) => {
+          answers[textarea.dataset.answerText] = textarea.value;
+        });
+        if (!isAnswerMapComplete(answers, survey.questions)) {
+          toast('请完成所有问题');
+          return;
+        }
+        survey.myAnswers = normalizeAnswerMap(answers, survey.questions);
+        persist();
+        if (survey.theirDone) {
+          const result = finalizeSurveyResult(message);
+          closeModal();
+          renderChat();
+          if (result) openSurveyResult(result);
+        } else {
+          closeModal();
+          renderChat();
+          toast('已提交，等待对方填写');
+        }
+      });
+    },
+  });
+}
+
+function openSurveyMessage(message) {
+  const survey = message.survey;
+  if (!survey) return;
+  if (survey.resultId) {
+    const result = state.questionnaireResults.find((item) => item.id === survey.resultId);
+    if (result) {
+      openSurveyResult(result);
+      return;
+    }
+  }
+  openSurveyAnswerSheet(message);
+}
+
+function generateSurveyAnswers(questions) {
+  const answers = {};
+  const strategy = state.settings.surveyStrategy;
+  const cards = activeCards();
+  const textPool = ['都挺好的。', '今天很平静。', '想起你的时候会笑。', '有些累，但还好。'];
+  for (const question of questions) {
+    if (question.type === 'text') {
+      if (strategy === 'preset') {
+        answers[question.id] = textPool[randomInt(0, textPool.length - 1)];
+      } else if (cards.length && randomChance(55)) {
+        answers[question.id] = cards[randomInt(0, cards.length - 1)].text;
+      } else {
+        answers[question.id] = textPool[randomInt(0, textPool.length - 1)];
+      }
+      continue;
+    }
+    if (!question.options.length) continue;
+    if (question.type === 'single') {
+      answers[question.id] = strategy === 'preset' ? question.options[0] : question.options[randomInt(0, question.options.length - 1)];
+    } else if (strategy === 'preset') {
+      answers[question.id] = question.options.slice(0, Math.min(2, question.options.length));
+    } else {
+      const count = randomInt(1, question.options.length);
+      answers[question.id] = shuffle(question.options).slice(0, count);
+    }
+  }
+  return answers;
+}
+
+function finalizeSurveyResult(message) {
+  const survey = message.survey;
+  if (!survey) return null;
+  if (survey.resultId) return state.questionnaireResults.find((item) => item.id === survey.resultId) || null;
+  const result = {
+    id: uid('result'),
+    surveyId: survey.surveyId,
+    title: survey.title,
+    questions: survey.questions.map((question) => ({ ...question, options: [...question.options] })),
+    myAnswers: { ...survey.myAnswers },
+    theirAnswers: { ...survey.theirAnswers },
+    createdAt: Date.now(),
+  };
+  state.questionnaireResults.push(result);
+  survey.resultId = result.id;
+  persist();
+  if (ui.screen === 'surveys') renderSurveys();
+  toast('问卷结果已生成');
+  return result;
+}
+
+function tickSurveys() {
+  const now = Date.now();
+  let changed = false;
+  for (const message of state.messages) {
+    if (message.type !== 'survey' || message.side !== 'me' || !message.survey) continue;
+    const survey = message.survey;
+    if (survey.theirDone || survey.dueAt > now) continue;
+    if (!randomChance(state.settings.surveyAnswerChance)) {
+      survey.dueAt = now + randomInt(60 * 1000, 3 * 60 * 1000);
+      changed = true;
+      continue;
+    }
+    survey.theirAnswers = generateSurveyAnswers(survey.questions);
+    survey.theirDone = true;
+    changed = true;
+    if (isAnswerMapComplete(survey.myAnswers, survey.questions)) finalizeSurveyResult(message);
+    if (ui.screen === 'chat') renderChat();
+    if (ui.screen === 'surveys') renderSurveys();
+  }
+  if (changed) persist();
+}
+
+function exportSurveysJson() {
+  const payload = {
+    app: 'yuyin-surveys',
+    version: 1,
+    questionnaires: state.questionnaires,
+    results: state.questionnaireResults,
+  };
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-surveys-${dateStamp()}.json`, 'application/json');
+  toast('问卷已导出');
+}
+
+function importSurveysJson() {
+  pickFile({ accept: '.json,application/json', onFiles: async (files) => {
+    let payload;
+    try {
+      payload = JSON.parse(await readFileAsText(files[0]));
+    } catch (error) {
+      toast('文件无法读取');
+      return;
+    }
+    const incoming = payload && payload.data ? payload.data : payload;
+    const surveys = Array.isArray(incoming.questionnaires) ? incoming.questionnaires : [];
+    const results = Array.isArray(incoming.results) ? incoming.results : Array.isArray(incoming.questionnaireResults) ? incoming.questionnaireResults : [];
+    if (!surveys.length && !results.length) {
+      toast('没有可导入的问卷');
+      return;
+    }
+    const confirmed = await openConfirm({ title: '导入问卷', text: '当前问卷与结果将被这份文件覆盖。', confirmText: '导入', danger: true });
+    if (!confirmed) return;
+    state.questionnaires = normalizeQuestionnaires(surveys);
+    state.questionnaireResults = normalizeSurveyResults(results);
+    persist();
+    renderSurveys();
+    toast('问卷已导入');
+  } });
+}
+
+async function clearSurveyResults() {
+  const confirmed = await openConfirm({ title: '清空结果', text: '所有问卷结果将被删除。', confirmText: '清空', danger: true });
+  if (!confirmed) return;
+  state.questionnaireResults = [];
+  persist();
+  renderSurveys();
+  toast('已清空');
+}
+
+async function clearSurveys() {
+  const confirmed = await openConfirm({ title: '清空问卷', text: '所有问卷模板将被删除，结果保留。', confirmText: '清空', danger: true });
+  if (!confirmed) return;
+  state.questionnaires = [];
+  persist();
+  renderSurveys();
+  toast('已清空');
+}
+
+function exportSurveyResultsJson() {
+  if (!state.questionnaireResults.length) {
+    toast('还没有结果');
+    return;
+  }
+  const payload = {
+    app: 'yuyin-survey-results',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    results: state.questionnaireResults,
+  };
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-survey-results-${dateStamp()}.json`, 'application/json');
+  toast('结果已导出');
+}
+
+function openSurveyMoreMenu() {
+  openActionSheet('问卷', [
+    { label: '导入问卷', icon: 'upload', run: importSurveysJson },
+    { label: '导出问卷', icon: 'download', run: exportSurveysJson },
+    { label: '导出结果', icon: 'download', run: exportSurveyResultsJson },
+    { label: '清空结果', icon: 'trash', danger: true, run: clearSurveyResults },
+    { label: '清空问卷', icon: 'trash', danger: true, run: clearSurveys },
+  ]);
+}
+
+function bindSurveyInteractions() {
+  els.surveyAddBtn.addEventListener('click', () => openSurveyEditor());
+  els.surveyMoreBtn.addEventListener('click', openSurveyMoreMenu);
+  els.surveyBody.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-survey-tab]');
+    if (tab) {
+      ui.surveyTab = tab.dataset.surveyTab === 'results' ? 'results' : 'library';
+      renderSurveys();
+      return;
+    }
+    const more = event.target.closest('[data-survey-more]');
+    if (more) {
+      const survey = state.questionnaires.find((item) => item.id === more.dataset.surveyMore);
+      if (survey) openSurveyActions(survey);
+      return;
+    }
+    const open = event.target.closest('[data-survey-open]');
+    if (open) {
+      const survey = state.questionnaires.find((item) => item.id === open.dataset.surveyOpen);
+      if (survey) openSurveyActions(survey);
+      return;
+    }
+    const resultMore = event.target.closest('[data-result-more]');
+    if (resultMore) {
+      const result = state.questionnaireResults.find((item) => item.id === resultMore.dataset.resultMore);
+      if (result) openSurveyResultActions(result);
+      return;
+    }
+    const resultOpen = event.target.closest('[data-result-open]');
+    if (resultOpen) {
+      const result = state.questionnaireResults.find((item) => item.id === resultOpen.dataset.resultOpen);
+      if (result) openSurveyResult(result);
+    }
+  });
+  els.surveyBody.addEventListener('input', (event) => {
+    const search = event.target.closest('[data-survey-search]');
+    if (!search) return;
+    ui.surveySearch = search.value;
+    renderSurveys();
+    const next = els.surveyBody.querySelector('[data-survey-search]');
+    if (next) {
+      next.focus();
+      next.setSelectionRange(next.value.length, next.value.length);
+    }
+  });
+}
+
+/* Records */
+
+function recordPreview(record) {
+  return [record.mine, record.theirs].map((item) => String(item || '').trim()).filter(Boolean).join(' / ');
+}
+
+function renderRecords() {
+  if (!ui.recordDate) ui.recordDate = dateKey(Date.now());
+  if (state.settings.recordAutoEnabled) autoGenerateRecord(dateKey(Date.now()));
+  const record = state.records.find((item) => item.date === ui.recordDate) || null;
+  const history = [...state.records].sort((a, b) => b.date.localeCompare(a.date));
+  els.recordBody.innerHTML = `
+    <div class="record-date-row">
+      <label>日期</label>
+      <input class="record-date-input" type="date" value="${ui.recordDate}" data-record-date>
+    </div>
+    <div class="record-fields">
+      <div class="record-field">
+        <label>我</label>
+        <textarea data-record-field="mine" placeholder="写下今天……">${escapeHTML(record ? record.mine : '')}</textarea>
+      </div>
+      <div class="record-field">
+        <label>对方</label>
+        <textarea data-record-field="theirs" placeholder="对方会写下什么？">${escapeHTML(record ? record.theirs : '')}</textarea>
+      </div>
+    </div>
+    <div class="record-actions">
+      <button class="button primary record-save" type="button" data-record-save>保存</button>
+      <button class="text-button" type="button" data-record-send>发送到对话</button>
+    </div>
+    <div class="section-head"><span class="section-label">历史</span><span class="section-label">${history.length} 天</span></div>
+    ${history.length ? `<div class="record-history">${history.map((item) => `
+      <div class="record-item">
+        <button class="record-item-main" type="button" data-record-open="${item.date}">
+          <span class="record-item-date">${item.date}</span>
+          <span class="record-item-preview">${escapeHTML(recordPreview(item) || '空记录')}</span>
+        </button>
+        <button class="record-item-delete" type="button" data-record-delete="${item.date}" aria-label="删除记录">${ICONS.trash}</button>
+      </div>`).join('')}</div>` : `<div class="empty-panel">${ICONS.card}<p>还没有记录</p></div>`}`;
+}
+
+function readRecordForm() {
+  const dateInput = els.recordBody.querySelector('[data-record-date]');
+  const mineInput = els.recordBody.querySelector('[data-record-field="mine"]');
+  const theirsInput = els.recordBody.querySelector('[data-record-field="theirs"]');
+  return {
+    date: normalizeDateValue(dateInput ? dateInput.value : '') || ui.recordDate || dateKey(Date.now()),
+    mine: mineInput ? mineInput.value.trim() : '',
+    theirs: theirsInput ? theirsInput.value.trim() : '',
+  };
+}
+
+function saveRecordFromForm({ silent = false } = {}) {
+  const form = readRecordForm();
+  if (!form.mine && !form.theirs) {
+    if (!silent) toast('请输入内容');
+    return null;
+  }
+  let record = state.records.find((item) => item.date === form.date);
+  if (record) {
+    record.mine = form.mine;
+    record.theirs = form.theirs;
+    record.updatedAt = Date.now();
+  } else {
+    record = {
+      id: uid('record'),
+      date: form.date,
+      mine: form.mine,
+      theirs: form.theirs,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    state.records.push(record);
+  }
+  ui.recordDate = form.date;
+  persist();
+  if (!silent) {
+    renderRecords();
+    toast('已保存');
+  }
+  return record;
+}
+
+function autoGenerateRecord(date) {
+  if (!state.settings.recordAutoEnabled) return null;
+  let record = state.records.find((item) => item.date === date) || null;
+  if (record && record.theirs.trim()) return record;
+  let text = '';
+  if (state.settings.recordAutoSource === 'cards') {
+    const cards = activeCards();
+    if (cards.length) {
+      const count = Math.min(randomInt(1, 3), cards.length);
+      text = shuffle(cards).slice(0, count).map((card) => card.text).join(' ');
+    }
+  }
+  if (!text) {
+    const pool = [
+      '今天很安静，窗外的光落在桌角。',
+      '路过一棵开花的树，想起你说过喜欢。',
+      '有些累，但把想做的事做完了一点。',
+      '晚上听了一会儿歌，心情慢慢平下来。',
+      '今天没发生什么特别的事，只是有点想你。',
+    ];
+    text = pool[randomInt(0, pool.length - 1)];
+  }
+  if (!record) {
+    record = {
+      id: uid('record'),
+      date,
+      mine: '',
+      theirs: text,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    state.records.push(record);
+  } else {
+    record.theirs = text;
+    record.updatedAt = Date.now();
+  }
+  persist();
+  return record;
+}
+
+function autoGenerateRecordToday() {
+  const today = dateKey(Date.now());
+  const record = autoGenerateRecord(today);
+  if (record) {
+    state.runtime.lastRecordAutoKey = today;
+    persist();
+    if (ui.screen === 'records') renderRecords();
+  }
+  return record;
+}
+
+function tickRecordAuto() {
+  if (!state.settings.recordAutoEnabled) return;
+  const today = dateKey(Date.now());
+  if (state.runtime.lastRecordAutoKey === today) return;
+  autoGenerateRecordToday();
+}
+
+function openRecordMessage(message) {
+  const record = message.record || {};
+  openSheet({
+    title: '今日记录',
+    body: `
+      <p class="letter-detail-date">${escapeHTML(record.date || '')}</p>
+      <div class="record-fields">
+        <div class="record-field"><label>我</label><p class="letter-detail-body">${escapeHTML(record.mine || '—')}</p></div>
+        <div class="record-field"><label>对方</label><p class="letter-detail-body">${escapeHTML(record.theirs || '—')}</p></div>
+      </div>
+      <div class="sheet-buttons"><button class="button ghost" type="button" data-close-modal>关闭</button></div>`,
+  });
+}
+
+function exportRecordsTxt() {
+  const records = [...state.records].sort((a, b) => a.date.localeCompare(b.date));
+  const content = records.map((record) => `【${record.date}】\n我：${record.mine}\n对方：${record.theirs}`).join('\n\n');
+  downloadText(content, `yuyin-records-${dateStamp()}.txt`, 'text/plain;charset=utf-8');
+  toast('记录已导出');
+}
+
+function exportRecordsJson() {
+  const payload = { app: 'yuyin-records', version: 1, records: state.records };
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-records-${dateStamp()}.json`, 'application/json');
+  toast('记录已导出');
+}
+
+function parseRecordsTxt(text) {
+  const records = [];
+  const blocks = String(text || '').split(/\n\s*\n/);
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/);
+    const heading = lines.shift();
+    const match = String(heading || '').match(/^【(.+)】$/);
+    if (!match) continue;
+    const date = normalizeDateValue(match[1]);
+    if (!date) continue;
+    let mine = '';
+    let theirs = '';
+    let mode = '';
+    for (const line of lines) {
+      if (/^我：/.test(line)) {
+        mode = 'mine';
+        mine += line.replace(/^我：/, '');
+      } else if (/^对方：/.test(line)) {
+        mode = 'theirs';
+        theirs += line.replace(/^对方：/, '');
+      } else if (mode === 'mine') {
+        mine += `\n${line}`;
+      } else if (mode === 'theirs') {
+        theirs += `\n${line}`;
+      }
+    }
+    if (mine.trim() || theirs.trim()) {
+      records.push({
+        id: uid('record'),
+        date,
+        mine: mine.trim(),
+        theirs: theirs.trim(),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+    }
+  }
+  return records;
+}
+
+function importRecords() {
+  pickFile({ accept: '.json,.txt,text/plain,application/json', onFiles: async (files) => {
+    const file = files[0];
+    let incoming = [];
+    try {
+      const text = await readFileAsText(file);
+      if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{')) {
+        const payload = JSON.parse(text);
+        const data = payload && payload.data ? payload.data : payload;
+        incoming = Array.isArray(data.records) ? data.records : [];
+      } else {
+        incoming = parseRecordsTxt(text);
+      }
+    } catch (error) {
+      toast('文件无法读取');
+      return;
+    }
+    if (!incoming.length) {
+      toast('没有可导入的记录');
+      return;
+    }
+    const confirmed = await openConfirm({ title: '导入记录', text: '同名日期的记录将被覆盖。', confirmText: '导入' });
+    if (!confirmed) return;
+    state.records = normalizeRecords([...state.records, ...incoming]);
+    persist();
+    renderRecords();
+    toast('记录已导入');
+  } });
+}
+
+async function clearRecords() {
+  const confirmed = await openConfirm({ title: '清空记录', text: '所有日期的记录将被删除。', confirmText: '清空', danger: true });
+  if (!confirmed) return;
+  state.records = [];
+  persist();
+  renderRecords();
+  toast('已清空');
+}
+
+function openRecordMoreMenu() {
+  openActionSheet('记录', [
+    { label: '导出 TXT', icon: 'download', run: exportRecordsTxt },
+    { label: '导出 JSON', icon: 'download', run: exportRecordsJson },
+    { label: '导入记录', icon: 'upload', run: importRecords },
+    { label: '清空全部', icon: 'trash', danger: true, run: clearRecords },
+  ]);
+}
+
+function bindRecordInteractions() {
+  els.recordMoreBtn.addEventListener('click', openRecordMoreMenu);
+  els.recordBody.addEventListener('click', async (event) => {
+    const save = event.target.closest('[data-record-save]');
+    if (save) {
+      saveRecordFromForm();
+      return;
+    }
+    const send = event.target.closest('[data-record-send]');
+    if (send) {
+      const record = saveRecordFromForm({ silent: true });
+      if (record) sendRecordToChat(record);
+      return;
+    }
+    const open = event.target.closest('[data-record-open]');
+    if (open) {
+      ui.recordDate = open.dataset.recordOpen;
+      renderRecords();
+      return;
+    }
+    const deleteButton = event.target.closest('[data-record-delete]');
+    if (deleteButton) {
+      const date = deleteButton.dataset.recordDelete;
+      const confirmed = await openConfirm({ title: '删除记录', text: `${date} 的记录将被删除。`, confirmText: '删除', danger: true });
+      if (!confirmed) return;
+      state.records = state.records.filter((item) => item.date !== date);
+      persist();
+      renderRecords();
+      toast('已删除');
+    }
+  });
+  els.recordBody.addEventListener('change', (event) => {
+    const dateInput = event.target.closest('[data-record-date]');
+    if (!dateInput) return;
+    ui.recordDate = normalizeDateValue(dateInput.value) || dateKey(Date.now());
+    renderRecords();
+  });
+}
+
+/* Letters */
+
+function formatLetterDate(timestamp) {
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${formatTime(timestamp)}`;
+}
+
+function toDatetimeLocal(timestamp) {
+  const date = new Date(timestamp);
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function parseDatetimeLocal(value) {
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : Date.now();
+}
+
+function letterTitleFromText(text) {
+  const line = String(text || '').split(/\r?\n/).map((item) => item.trim()).find(Boolean);
+  return (line || '无题').slice(0, 18);
+}
+
+function getLetterCategory(categoryId) {
+  return state.letterTemplates.categories.find((category) => category.id === categoryId) || null;
+}
+
+function getOrCreateLetterCategory(name) {
+  const cleanName = String(name || '').trim() || '未分组';
+  const existing = state.letterTemplates.categories.find((category) => category.name === cleanName);
+  if (existing) return existing;
+  const category = { id: uid('lcat'), name: cleanName, blocked: false, createdAt: Date.now() };
+  state.letterTemplates.categories.push(category);
+  return category;
+}
+
+function activeLetterTemplates() {
+  const blocked = new Set(state.letterTemplates.categories.filter((category) => category.blocked).map((category) => category.id));
+  return state.letterTemplates.items.filter((item) => !item.blocked && !blocked.has(item.categoryId) && item.text.trim());
+}
+
+function addLetterTemplate(text, categoryId, blocked = false, silent = false) {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return false;
+  const category = getLetterCategory(categoryId) || state.letterTemplates.categories[0];
+  if (!category) return false;
+  const duplicate = state.letterTemplates.items.some((item) => normalizeForCompare(item.text) === normalizeForCompare(cleanText));
+  if (duplicate) {
+    if (!silent) toast('已存在相同模板');
+    return false;
+  }
+  state.letterTemplates.items.push({
+    id: uid('lt'),
+    text: cleanText,
+    categoryId: category.id,
+    blocked,
+    createdAt: Date.now(),
+  });
+  persist();
+  return true;
+}
+
+function parseLetterTemplateText(text, fallbackCategoryId) {
+  const lines = String(text || '').split(/\r?\n/);
+  let currentCategory = getLetterCategory(fallbackCategoryId) || state.letterTemplates.categories[0];
+  const entries = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const heading = line.match(/^【(.+)】$/);
+    if (heading) {
+      currentCategory = getOrCreateLetterCategory(heading[1]);
+      continue;
+    }
+    if (!currentCategory) currentCategory = getOrCreateLetterCategory('未分组');
+    entries.push({ text: line, categoryId: currentCategory.id });
+  }
+  return entries;
+}
+
+function letterItemMarkup(letter) {
+  const unread = letter.direction === 'them' && !letter.read && !letter.draft;
+  const direction = letter.direction === 'them' ? '来信' : '我写';
+  return `
+    <div class="letter-item${unread ? ' is-unread' : ''}" data-letter-open="${letter.id}" role="button" tabindex="0">
+      <div class="letter-item-main">
+        <div class="letter-item-top">
+          <span class="letter-direction">${direction}${letter.draft ? ' · 草稿' : ''}</span>
+          <span class="letter-title">${escapeHTML(letter.title)}</span>
+          ${unread ? '<span class="letter-unread-dot"></span>' : ''}
+        </div>
+        <p class="letter-preview">${escapeHTML(letter.body || '')}</p>
+        <span class="letter-date">${formatLetterDate(letter.ts)}</span>
+      </div>
+    </div>`;
+}
+
+function renderLetters() {
+  const tabs = `
+    <div class="segmented page-tabs">
+      <button type="button" data-letter-filter="all" class="${ui.letterFilter === 'all' ? 'is-active' : ''}">全部</button>
+      <button type="button" data-letter-filter="inbox" class="${ui.letterFilter === 'inbox' ? 'is-active' : ''}">来信</button>
+      <button type="button" data-letter-filter="outbox" class="${ui.letterFilter === 'outbox' ? 'is-active' : ''}">我写</button>
+    </div>`;
+  const query = normalizeForCompare(ui.letterSearch);
+  const letters = state.letters
+    .filter((letter) => {
+      if (ui.letterFilter === 'inbox') return letter.direction === 'them' && !letter.draft;
+      if (ui.letterFilter === 'outbox') return letter.direction === 'me';
+      return true;
+    })
+    .filter((letter) => !query || normalizeForCompare(`${letter.title} ${letter.body}`).includes(query))
+    .sort((a, b) => b.ts - a.ts);
+  els.letterBody.innerHTML = `
+    ${tabs}
+    <div class="mail-toolbar">
+      <label class="search-box mail-search">
+        ${ICONS.search}
+        <input type="search" data-letter-search placeholder="搜索信件" value="${escapeHTML(ui.letterSearch)}" autocomplete="off">
+      </label>
+    </div>
+    ${letters.length
+      ? `<div class="letter-list">${letters.map(letterItemMarkup).join('')}</div>`
+      : `<div class="empty-panel">${ICONS.bell}<p>信箱里还没有信</p></div>`}`;
+}
+
+function openLetterDetail(letter) {
+  if (letter.draft) {
+    openLetterCompose({ letter });
+    return;
+  }
+  if (letter.direction === 'them' && !letter.read) {
+    letter.read = true;
+    persist();
+    if (ui.screen === 'letters') renderLetters();
+  }
+  openSheet({
+    title: letter.title,
+    subtitle: `${letter.direction === 'them' ? '来信' : '我写'} · ${formatLetterDate(letter.ts)}`,
+    body: `
+      <p class="letter-detail-body">${escapeHTML(letter.body)}</p>
+      <div class="letter-detail-actions">
+        <button class="button ghost" type="button" data-letter-reply>写回信</button>
+        <button class="button danger" type="button" data-letter-delete>删除</button>
+      </div>`,
+    onMount(sheet) {
+      sheet.querySelector('[data-letter-reply]').addEventListener('click', () => {
+        closeModal();
+        openLetterCompose({ initialTitle: '回信', initialBody: '' });
+      });
+      sheet.querySelector('[data-letter-delete]').addEventListener('click', async () => {
+        const confirmed = await openConfirm({ title: '删除信件', text: '这封信将被删除。', confirmText: '删除', danger: true });
+        if (!confirmed) return;
+        state.letters = state.letters.filter((item) => item.id !== letter.id);
+        persist();
+        renderLetters();
+        closeModal();
+        toast('已删除');
+      });
+    },
+  });
+}
+
+function openLetterCompose({ letter = null, initialTitle = '', initialBody = '' } = {}) {
+  const draft = letter
+    ? { ...letter }
+    : {
+        id: uid('letter'),
+        direction: 'me',
+        title: initialTitle,
+        body: initialBody,
+        ts: Date.now(),
+        read: true,
+        draft: true,
+      };
+  openSheet({
+    title: letter ? '编辑草稿' : '写信',
+    body: `
+      <div class="form-field">
+        <label class="form-label">标题</label>
+        <input class="form-input" type="text" data-letter-title value="${escapeHTML(draft.title)}" placeholder="给这封信一个标题">
+      </div>
+      <div class="form-field">
+        <label class="form-label">日期</label>
+        <input class="form-input" type="datetime-local" data-letter-date value="${toDatetimeLocal(draft.ts)}">
+      </div>
+      <div class="form-field">
+        <label class="form-label">正文</label>
+        <textarea class="form-textarea" data-letter-body placeholder="写下想说的话……">${escapeHTML(draft.body)}</textarea>
+      </div>
+      <div class="sheet-buttons">
+        <button class="button ghost" type="button" data-letter-draft>存草稿</button>
+        <button class="button primary" type="button" data-letter-send>寄出</button>
+      </div>`,
+    onMount(sheet) {
+      const titleInput = sheet.querySelector('[data-letter-title]');
+      const bodyInput = sheet.querySelector('[data-letter-body]');
+      const dateInput = sheet.querySelector('[data-letter-date]');
+      const collect = () => ({
+        title: titleInput.value.trim() || '无题',
+        body: bodyInput.value.trim(),
+        ts: parseDatetimeLocal(dateInput.value),
+      });
+      sheet.querySelector('[data-letter-draft]').addEventListener('click', () => {
+        const value = collect();
+        if (!value.body) {
+          toast('请输入正文');
+          return;
+        }
+        let target = letter || state.letters.find((item) => item.id === draft.id);
+        if (!target) {
+          target = draft;
+          state.letters.push(target);
+        }
+        target.title = value.title;
+        target.body = value.body;
+        target.ts = value.ts;
+        target.draft = true;
+        target.read = true;
+        persist();
+        closeModal();
+        renderLetters();
+        toast('草稿已保存');
+      });
+      sheet.querySelector('[data-letter-send]').addEventListener('click', () => {
+        const value = collect();
+        if (!value.body) {
+          toast('请输入正文');
+          return;
+        }
+        let target = letter || state.letters.find((item) => item.id === draft.id);
+        if (!target) {
+          target = draft;
+          state.letters.push(target);
+        }
+        target.title = value.title;
+        target.body = value.body;
+        target.ts = value.ts;
+        target.draft = false;
+        target.read = true;
+        scheduleLetterReply(target);
+        persist();
+        closeModal();
+        renderLetters();
+        toast('已寄出');
+      });
+    },
+  });
+}
+
+function scheduleLetterReply(letter) {
+  if (!state.settings.letterReplyEnabled) return;
+  const unit = state.settings.letterReplyUnit === 'hours' ? 60 * 60 * 1000 : 60 * 1000;
+  const min = Math.max(1, Number(state.settings.letterReplyMin) || 1);
+  const max = Math.max(min, Number(state.settings.letterReplyMax) || min);
+  state.letterTasks.push({
+    id: uid('ltask'),
+    type: 'reply',
+    dueAt: Date.now() + randomInt(min * unit, max * unit),
+    sourceLetterId: letter.id,
+    createdAt: Date.now(),
+  });
+  persist();
+}
+
+function letterReplyContent() {
+  const templates = activeLetterTemplates();
+  const cards = activeCards();
+  const source = state.settings.letterContentSource;
+  const useTemplates = source === 'templates' || (source === 'mix' && Math.random() < 0.5);
+  if (useTemplates && templates.length) {
+    const template = templates[randomInt(0, templates.length - 1)];
+    return { title: letterTitleFromText(template.text), body: template.text };
+  }
+  if (source !== 'templates' && cards.length) {
+    const count = Math.min(randomInt(1, 3), cards.length);
+    const picked = shuffle(cards).slice(0, count);
+    return { title: '一些想说的话', body: picked.map((card) => card.text).join('\n') };
+  }
+  if (templates.length) {
+    const template = templates[randomInt(0, templates.length - 1)];
+    return { title: letterTitleFromText(template.text), body: template.text };
+  }
+  return { title: '一封回信', body: '见字如面。收到你的信了。' };
+}
+
+function notifyLetter(letter) {
+  if (!state.settings.letterNotify) return;
+  const preview = String(letter.body || '').replace(/\s+/g, ' ').slice(0, 42);
+  const visibleElsewhere = !document.hidden && ui.screen !== 'letters';
+  if (document.hidden || visibleElsewhere) {
+    if (canNotify()) {
+      try {
+        new Notification(`来信 · ${letter.title}`, { body: preview, tag: 'yuyin-letter', silent: true });
+      } catch (error) {
+        // Notifications can be blocked.
+      }
+    }
+    if (visibleElsewhere) toast(`${state.profile.contactName || '对方'}的来信：${letter.title}`);
+  }
+}
+
+function createIncomingLetter({ title, body }) {
+  const letter = {
+    id: uid('letter'),
+    direction: 'them',
+    title: title || '来信',
+    body: body || '',
+    ts: Date.now(),
+    read: false,
+    draft: false,
+  };
+  state.letters.push(letter);
+  persist();
+  notifyLetter(letter);
+  if (ui.screen === 'letters') renderLetters();
+  return letter;
+}
+
+function tickLetterTasks() {
+  const now = Date.now();
+  const due = state.letterTasks.filter((task) => task.dueAt <= now);
+  if (!due.length) return;
+  state.letterTasks = state.letterTasks.filter((task) => task.dueAt > now);
+  for (const task of due) {
+    if (task.type === 'reply') {
+      createIncomingLetter(letterReplyContent());
+    }
+  }
+  persist();
+}
+
+function scheduleLetterProactive(force = false) {
+  if (!state.settings.letterProactiveEnabled) {
+    if (state.runtime.nextLetterProactiveAt !== null) {
+      state.runtime.nextLetterProactiveAt = null;
+      persist();
+    }
+    return;
+  }
+  const now = Date.now();
+  if (!force && state.runtime.nextLetterProactiveAt && state.runtime.nextLetterProactiveAt > now) return;
+  if (state.settings.letterProactiveMode === 'daily') {
+    const today = dateKey(now);
+    if (state.runtime.lastLetterDailyKey === today) {
+      const tomorrow = new Date(now);
+      tomorrow.setHours(24, 0, 0, 0);
+      state.runtime.nextLetterProactiveAt = tomorrow.getTime() + randomInt(0, 24 * 60) * 60 * 1000;
+    } else {
+      state.runtime.nextLetterProactiveAt = now + randomInt(60 * 1000, 24 * 60 * 60 * 1000);
+    }
+  } else {
+    const unit = state.settings.letterProactiveUnit === 'minutes' ? 60 * 1000 : 60 * 60 * 1000;
+    const min = Math.max(1, Number(state.settings.letterProactiveMin) || 1);
+    const max = Math.max(min, Number(state.settings.letterProactiveMax) || min);
+    state.runtime.nextLetterProactiveAt = now + randomInt(min * unit, max * unit);
+  }
+  persist();
+}
+
+function sendProactiveLetter() {
+  const templates = activeLetterTemplates();
+  if (!templates.length) return false;
+  const template = templates[randomInt(0, templates.length - 1)];
+  createIncomingLetter({ title: letterTitleFromText(template.text), body: template.text });
+  return true;
+}
+
+function tickLetterProactive() {
+  if (!state.settings.letterProactiveEnabled) return;
+  const now = Date.now();
+  if (!state.runtime.nextLetterProactiveAt) {
+    scheduleLetterProactive(true);
+    return;
+  }
+  if (now < state.runtime.nextLetterProactiveAt) return;
+  if (state.settings.letterProactiveMode === 'daily') {
+    const today = dateKey(now);
+    if (state.runtime.lastLetterDailyKey === today) {
+      scheduleLetterProactive(true);
+      return;
+    }
+    state.runtime.lastLetterDailyKey = today;
+    if (randomChance(state.settings.letterDailyChance)) sendProactiveLetter();
+    scheduleLetterProactive(true);
+    return;
+  }
+  sendProactiveLetter();
+  scheduleLetterProactive(true);
+}
+
+function openLetterTemplateLibrary() {
+  openSheet({
+    title: '信件模板',
+    body: '<div data-template-body></div>',
+    onMount(sheet) {
+      const body = sheet.querySelector('[data-template-body]');
+      let category = 'all';
+      const itemMarkup = (item) => {
+        const itemCategory = getLetterCategory(item.categoryId);
+        return `
+          <div class="letter-template-item">
+            <button class="letter-template-main" type="button" data-template-edit="${item.id}">
+              <span class="letter-template-title">${escapeHTML(item.text.slice(0, 26))}</span>
+              <span class="letter-template-copy">${escapeHTML(itemCategory ? itemCategory.name : '未分组')}</span>
+            </button>
+            <div class="letter-template-actions">
+              <button type="button" class="${item.blocked ? 'is-blocked' : ''}" data-template-block="${item.id}" aria-label="屏蔽模板">${ICONS.block}</button>
+              <button type="button" data-template-delete="${item.id}" aria-label="删除模板">${ICONS.trash}</button>
+            </div>
+          </div>`;
+      };
+      const render = () => {
+        const categories = [...state.letterTemplates.categories].sort((a, b) => a.createdAt - b.createdAt);
+        const items = state.letterTemplates.items
+          .filter((item) => category === 'all' || item.categoryId === category)
+          .sort((a, b) => a.createdAt - b.createdAt);
+        body.innerHTML = `
+          <div class="sticker-panel-actions">
+            <button class="mini-button" type="button" data-template-add>新增</button>
+            <button class="mini-button" type="button" data-template-batch>批量</button>
+            <button class="mini-button" type="button" data-template-random>随机</button>
+            <button class="mini-button" type="button" data-template-groups>分组</button>
+          </div>
+          <div class="chips">
+            <button class="chip${category === 'all' ? ' is-active' : ''}" type="button" data-template-category="all">全部<span class="chip-count">${state.letterTemplates.items.length}</span></button>
+            ${categories.map((item) => `<button class="chip${category === item.id ? ' is-active' : ''}${item.blocked ? ' is-blocked' : ''}" type="button" data-template-category="${item.id}">${escapeHTML(item.name)}<span class="chip-count">${state.letterTemplates.items.filter((template) => template.categoryId === item.id).length}</span></button>`).join('')}
+          </div>
+          ${items.length ? items.map(itemMarkup).join('') : `<div class="empty-panel">${ICONS.card}<p>还没有模板</p></div>`}`;
+      };
+      body.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-template-add]')) {
+          openLetterTemplateEditor({ categoryId: category === 'all' ? null : category, onDone: openLetterTemplateLibrary });
+          return;
+        }
+        if (event.target.closest('[data-template-batch]')) {
+          openLetterTemplateBatchEditor(category === 'all' ? null : category, openLetterTemplateLibrary);
+          return;
+        }
+        if (event.target.closest('[data-template-random]')) {
+          const templates = activeLetterTemplates();
+          if (!templates.length) {
+            toast('还没有可用模板');
+            return;
+          }
+          const template = templates[randomInt(0, templates.length - 1)];
+          closeModal();
+          openLetterCompose({ initialTitle: letterTitleFromText(template.text), initialBody: template.text });
+          return;
+        }
+        if (event.target.closest('[data-template-groups]')) {
+          openLetterTemplateGroupManager(openLetterTemplateLibrary);
+          return;
+        }
+        const chip = event.target.closest('[data-template-category]');
+        if (chip) {
+          category = chip.dataset.templateCategory;
+          render();
+          return;
+        }
+        const edit = event.target.closest('[data-template-edit]');
+        if (edit) {
+          const item = state.letterTemplates.items.find((template) => template.id === edit.dataset.templateEdit);
+          if (item) openLetterTemplateEditor({ item, onDone: openLetterTemplateLibrary });
+          return;
+        }
+        const block = event.target.closest('[data-template-block]');
+        if (block) {
+          const item = state.letterTemplates.items.find((template) => template.id === block.dataset.templateBlock);
+          if (!item) return;
+          item.blocked = !item.blocked;
+          persist();
+          render();
+          return;
+        }
+        const deleteButton = event.target.closest('[data-template-delete]');
+        if (deleteButton) {
+          const item = state.letterTemplates.items.find((template) => template.id === deleteButton.dataset.templateDelete);
+          if (!item) return;
+          const confirmed = await openConfirm({ title: '删除模板', text: '这条模板将被删除。', confirmText: '删除', danger: true });
+          if (!confirmed) return;
+          state.letterTemplates.items = state.letterTemplates.items.filter((template) => template.id !== item.id);
+          persist();
+          openLetterTemplateLibrary();
+        }
+      });
+      render();
+    },
+  });
+}
+
+function openLetterTemplateEditor({ item = null, categoryId = null, onDone = null } = {}) {
+  const categories = state.letterTemplates.categories;
+  const selectedCategoryId = categoryId || (item ? item.categoryId : (categories[0] && categories[0].id));
+  openSheet({
+    title: item ? '编辑模板' : '新增模板',
+    body: `
+      <div class="form-field">
+        <label class="form-label">内容</label>
+        <textarea class="form-textarea" data-template-text placeholder="写下一段来信内容">${escapeHTML(item ? item.text : '')}</textarea>
+      </div>
+      <div class="form-field">
+        <label class="form-label">分组</label>
+        <select class="form-select" data-template-category-select>
+          ${categories.map((category) => `<option value="${category.id}"${category.id === selectedCategoryId ? ' selected' : ''}>${escapeHTML(category.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="sheet-buttons">
+        <button class="button ghost" type="button" data-cancel>取消</button>
+        <button class="button primary" type="button" data-save>保存</button>
+      </div>`,
+    onMount(sheet) {
+      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeModal());
+      sheet.querySelector('[data-save]').addEventListener('click', () => {
+        const text = sheet.querySelector('[data-template-text]').value.trim();
+        const category = sheet.querySelector('[data-template-category-select]').value;
+        if (!text) {
+          toast('请输入内容');
+          return;
+        }
+        const duplicate = state.letterTemplates.items.some((template) => template.id !== (item && item.id) && normalizeForCompare(template.text) === normalizeForCompare(text));
+        if (duplicate) {
+          toast('已存在相同模板');
+          return;
+        }
+        if (item) {
+          item.text = text;
+          item.categoryId = category;
+        } else {
+          state.letterTemplates.items.push({
+            id: uid('lt'),
+            text,
+            categoryId: category,
+            blocked: false,
+            createdAt: Date.now(),
+          });
+        }
+        persist();
+        closeModal();
+        if (onDone) setTimeout(onDone, 180);
+        toast('已保存');
+      });
+    },
+  });
+}
+
+function openLetterTemplateBatchEditor(defaultCategoryId, onDone) {
+  const categories = state.letterTemplates.categories;
+  openSheet({
+    title: '批量添加模板',
+    body: `
+      <div class="form-field">
+        <label class="form-label">内容</label>
+        <textarea class="form-textarea" data-batch-templates placeholder="【分组】&#10;第一段模板&#10;第二段模板&#10;【另一个分组】&#10;第三段模板"></textarea>
+      </div>
+      <div class="form-field">
+        <label class="form-label">默认分组</label>
+        <select class="form-select" data-batch-template-category>
+          ${categories.map((category) => `<option value="${category.id}"${category.id === defaultCategoryId ? ' selected' : ''}>${escapeHTML(category.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="sheet-buttons">
+        <button class="button ghost" type="button" data-cancel>取消</button>
+        <button class="button primary" type="button" data-save>批量添加</button>
+      </div>`,
+    onMount(sheet) {
+      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeModal());
+      sheet.querySelector('[data-save]').addEventListener('click', () => {
+        const text = sheet.querySelector('[data-batch-templates]').value;
+        const fallback = sheet.querySelector('[data-batch-template-category]').value;
+        const entries = parseLetterTemplateText(text, fallback);
+        let added = 0;
+        let skipped = 0;
+        for (const entry of entries) {
+          if (addLetterTemplate(entry.text, entry.categoryId, false, true)) added += 1;
+          else skipped += 1;
+        }
+        persist();
+        if (!added) {
+          toast(skipped ? '没有新的模板' : '请输入内容');
+          return;
+        }
+        closeModal();
+        if (onDone) setTimeout(onDone, 180);
+        toast(`已添加 ${added} 条${skipped ? `，跳过 ${skipped} 条` : ''}`);
+      });
+    },
+  });
+}
+
+function openLetterTemplateGroupManager(onDone) {
+  const categories = [...state.letterTemplates.categories].sort((a, b) => a.createdAt - b.createdAt);
+  const rows = categories.map((category) => {
+    const count = state.letterTemplates.items.filter((item) => item.categoryId === category.id).length;
+    return `
+      <div class="group-row" data-group-id="${category.id}">
+        <span class="group-row-name${category.blocked ? ' is-blocked' : ''}">${escapeHTML(category.name)}</span>
+        <span class="group-row-count">${count}</span>
+        <div class="group-row-actions">
+          <button class="group-action" type="button" data-group-action="block" data-group-id="${category.id}" aria-label="屏蔽分组">${ICONS.block}</button>
+          <button class="group-action" type="button" data-group-action="rename" data-group-id="${category.id}" aria-label="重命名">${ICONS.edit}</button>
+          <button class="group-action" type="button" data-group-action="delete" data-group-id="${category.id}" aria-label="删除分组">${ICONS.trash}</button>
+        </div>
+      </div>`;
+  }).join('');
+  openSheet({
+    title: '模板分组',
+    body: `<div>${rows}</div><div class="sheet-buttons"><button class="button ghost" type="button" data-new-group>新建分组</button></div>`,
+    onMount(sheet) {
+      sheet.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-new-group]')) {
+          const name = await openPrompt({ title: '新建分组', label: '名称', placeholder: '分组名称', confirmText: '新建' });
+          if (!name) return;
+          if (state.letterTemplates.categories.some((category) => category.name === name)) {
+            toast('分组已存在');
+            return;
+          }
+          getOrCreateLetterCategory(name);
+          persist();
+          openLetterTemplateGroupManager(onDone);
+          return;
+        }
+        const button = event.target.closest('[data-group-action]');
+        if (!button) return;
+        const category = getLetterCategory(button.dataset.groupId);
+        if (!category) return;
+        if (button.dataset.groupAction === 'block') {
+          category.blocked = !category.blocked;
+          persist();
+          openLetterTemplateGroupManager(onDone);
+        }
+        if (button.dataset.groupAction === 'rename') {
+          const name = await openPrompt({ title: '重命名分组', label: '名称', value: category.name, confirmText: '保存' });
+          if (!name) return;
+          if (state.letterTemplates.categories.some((item) => item.id !== category.id && item.name === name)) {
+            toast('分组已存在');
+            return;
+          }
+          category.name = name;
+          persist();
+          openLetterTemplateGroupManager(onDone);
+        }
+        if (button.dataset.groupAction === 'delete') {
+          const confirmed = await openConfirm({ title: '删除分组', text: '分组内的模板会移动到「未分组」。', confirmText: '删除', danger: true });
+          if (!confirmed) return;
+          let fallback = state.letterTemplates.categories.find((item) => item.name === '未分组' && item.id !== category.id);
+          if (!fallback) {
+            fallback = { id: uid('lcat'), name: '未分组', blocked: false, createdAt: Date.now() };
+            state.letterTemplates.categories.push(fallback);
+          } else {
+            fallback.blocked = false;
+          }
+          state.letterTemplates.items.forEach((item) => {
+            if (item.categoryId === category.id) item.categoryId = fallback.id;
+          });
+          state.letterTemplates.categories = state.letterTemplates.categories.filter((item) => item.id !== category.id);
+          persist();
+          openLetterTemplateGroupManager(onDone);
+        }
+      });
+    },
+  });
+}
+
+function exportLettersTxt() {
+  const letters = [...state.letters].sort((a, b) => a.ts - b.ts);
+  const content = letters.map((letter) => {
+    const kind = letter.draft ? '草稿' : letter.direction === 'them' ? '来信' : '我写';
+    return `【${kind}】${letter.title}\n时间：${formatLetterDate(letter.ts)}\n${letter.body}`;
+  }).join('\n---\n');
+  downloadText(content, `yuyin-letters-${dateStamp()}.txt`, 'text/plain;charset=utf-8');
+  toast('信件已导出');
+}
+
+function exportLettersJson() {
+  const payload = {
+    app: 'yuyin-letters',
+    version: 1,
+    letters: state.letters,
+    templates: state.letterTemplates,
+    tasks: state.letterTasks,
+  };
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-letters-${dateStamp()}.json`, 'application/json');
+  toast('信件已导出');
+}
+
+function parseLettersTxt(text) {
+  const letters = [];
+  const blocks = String(text || '').split(/\n---\n/);
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/);
+    const heading = lines.shift();
+    const match = String(heading || '').match(/^【(来信|我写|草稿)】(.+)$/);
+    if (!match) continue;
+    const kind = match[1];
+    const title = match[2].trim() || '无题';
+    let timestamp = Date.now();
+    if (lines[0] && /^时间：/.test(lines[0])) {
+      const parsed = new Date(lines.shift().replace(/^时间：/, '').replace(/年/g, '-').replace(/月/g, '-').replace(/日/g, ' ')).getTime();
+      if (Number.isFinite(parsed)) timestamp = parsed;
+    }
+    const body = lines.join('\n').trim();
+    letters.push({
+      id: uid('letter'),
+      direction: kind === '来信' ? 'them' : 'me',
+      title,
+      body,
+      ts: timestamp,
+      read: kind !== '来信',
+      draft: kind === '草稿',
+    });
+  }
+  return letters;
+}
+
+function importLetters() {
+  pickFile({ accept: '.json,.txt,text/plain,application/json', onFiles: async (files) => {
+    const file = files[0];
+    let incomingLetters = [];
+    let incomingTemplates = null;
+    let incomingTasks = [];
+    try {
+      const text = await readFileAsText(file);
+      if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{')) {
+        const payload = JSON.parse(text);
+        const data = payload && payload.data ? payload.data : payload;
+        incomingLetters = Array.isArray(data.letters) ? data.letters : [];
+        incomingTemplates = data.templates || data.letterTemplates || null;
+        incomingTasks = Array.isArray(data.tasks) ? data.tasks : Array.isArray(data.letterTasks) ? data.letterTasks : [];
+      } else {
+        incomingLetters = parseLettersTxt(text);
+      }
+    } catch (error) {
+      toast('文件无法读取');
+      return;
+    }
+    if (!incomingLetters.length && !incomingTemplates) {
+      toast('没有可导入的信件');
+      return;
+    }
+    const confirmed = await openConfirm({ title: '导入信件', text: '信件会加入信箱，模板会覆盖现有模板。', confirmText: '导入' });
+    if (!confirmed) return;
+    if (incomingLetters.length) state.letters = normalizeLetters([...state.letters, ...incomingLetters]);
+    if (incomingTemplates) state.letterTemplates = normalizeLetterTemplates(incomingTemplates, state.letterTemplates);
+    if (incomingTasks.length) state.letterTasks = normalizeLetterTasks([...state.letterTasks, ...incomingTasks]);
+    persist();
+    renderLetters();
+    toast('信件已导入');
+  } });
+}
+
+async function clearLetters() {
+  const confirmed = await openConfirm({ title: '清空信箱', text: '所有信件与待回复任务将被删除。', confirmText: '清空', danger: true });
+  if (!confirmed) return;
+  state.letters = [];
+  state.letterTasks = [];
+  persist();
+  renderLetters();
+  toast('已清空');
+}
+
+function openLetterMoreMenu() {
+  openActionSheet('信箱', [
+    { label: '信件模板', icon: 'card', run: openLetterTemplateLibrary },
+    { label: '导出 TXT', icon: 'download', run: exportLettersTxt },
+    { label: '导出 JSON', icon: 'download', run: exportLettersJson },
+    { label: '导入信件', icon: 'upload', run: importLetters },
+    { label: '清空信箱', icon: 'trash', danger: true, run: clearLetters },
+  ]);
+}
+
+function bindLetterInteractions() {
+  els.letterComposeBtn.addEventListener('click', () => openLetterCompose());
+  els.letterMoreBtn.addEventListener('click', openLetterMoreMenu);
+  els.letterBody.addEventListener('click', (event) => {
+    const filter = event.target.closest('[data-letter-filter]');
+    if (filter) {
+      ui.letterFilter = filter.dataset.letterFilter;
+      renderLetters();
+      return;
+    }
+    const open = event.target.closest('[data-letter-open]');
+    if (open) {
+      const letter = state.letters.find((item) => item.id === open.dataset.letterOpen);
+      if (letter) openLetterDetail(letter);
+    }
+  });
+  els.letterBody.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const open = event.target.closest('[data-letter-open]');
+    if (!open) return;
+    event.preventDefault();
+    const letter = state.letters.find((item) => item.id === open.dataset.letterOpen);
+    if (letter) openLetterDetail(letter);
+  });
+  els.letterBody.addEventListener('input', (event) => {
+    const search = event.target.closest('[data-letter-search]');
+    if (!search) return;
+    ui.letterSearch = search.value;
+    renderLetters();
+    const next = els.letterBody.querySelector('[data-letter-search]');
+    if (next) {
+      next.focus();
+      next.setSelectionRange(next.value.length, next.value.length);
+    }
   });
 }
 
@@ -2420,7 +5126,7 @@ function importAllData() {
 async function resetAllData() {
   const confirmed = await openConfirm({
     title: '重置所有数据',
-    text: '字卡、对话、设置、头像、背景与音效都会被清除。',
+    text: '字卡、对话、表情、问卷、记录、信箱、设置、头像、背景与音效都会被清除。',
     confirmText: '全部重置',
     danger: true,
   });
@@ -2499,9 +5205,17 @@ function tickProactive() {
   sendProactiveMessage();
 }
 
+function runScheduledTicks() {
+  tickProactive();
+  tickSurveys();
+  tickRecordAuto();
+  tickLetterTasks();
+  tickLetterProactive();
+}
+
 function startScheduler() {
   if (schedulerTimer) clearInterval(schedulerTimer);
-  schedulerTimer = setInterval(tickProactive, 15000);
+  schedulerTimer = setInterval(runScheduledTicks, 15000);
 }
 
 function applyAll() {
@@ -2513,6 +5227,9 @@ function applyAll() {
   renderChatHeader();
   if (ui.screen === 'chat') renderChat({ forceScroll: true });
   if (ui.screen === 'cards') renderCards();
+  if (ui.screen === 'surveys') renderSurveys();
+  if (ui.screen === 'records') renderRecords();
+  if (ui.screen === 'letters') renderLetters();
   if (ui.screen === 'profile') renderProfile();
   if (ui.screen === 'settings') renderSettings();
 }
@@ -2565,8 +5282,13 @@ async function init() {
   bindCardInteractions();
   bindProfileInteractions();
   bindSettingsInteractions();
+  bindSurveyInteractions();
+  bindRecordInteractions();
+  bindLetterInteractions();
   startClock();
   scheduleProactive(false);
+  scheduleLetterProactive(false);
+  runScheduledTicks();
   startScheduler();
   autoResizeInput();
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
