@@ -5,7 +5,7 @@ const DB_NAME = 'yuyin-private';
 const DB_STORE = 'state';
 const DB_KEY = 'app';
 const LS_KEY = 'yuyin-private-state';
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 
 const BUILTIN_SOUNDS = [
   { id: 'soft', name: '轻响', kind: 'tone', freq: 520, type: 'sine', duration: 0.075, gain: 0.045 },
@@ -57,9 +57,9 @@ const els = {
   chatMenuBtn: document.getElementById('chatMenuBtn'),
   composer: document.getElementById('composer'),
   chatInput: document.getElementById('chatInput'),
-  sendBtn: document.getElementById('sendBtn'),
   talkBtn: document.getElementById('talkBtn'),
   stickerBtn: document.getElementById('stickerBtn'),
+  doodleBtn: document.getElementById('doodleBtn'),
   cardSearch: document.getElementById('cardSearch'),
   cardChips: document.getElementById('cardChips'),
   cardSort: document.getElementById('cardSort'),
@@ -78,6 +78,9 @@ const els = {
   letterBody: document.getElementById('letterBody'),
   letterComposeBtn: document.getElementById('letterComposeBtn'),
   letterMoreBtn: document.getElementById('letterMoreBtn'),
+  imageAddBtn: document.getElementById('imageAddBtn'),
+  imageMoreBtn: document.getElementById('imageMoreBtn'),
+  imageBody: document.getElementById('imageBody'),
   profileBody: document.getElementById('profileBody'),
   settingsBody: document.getElementById('settingsBody'),
   modalRoot: document.getElementById('modalRoot'),
@@ -99,6 +102,7 @@ const ui = {
   recordDate: '',
   letterFilter: 'all',
   letterSearch: '',
+  imageSection: 'mine',
 };
 
 let state = createDefaultState();
@@ -191,9 +195,25 @@ function defaultLetterTemplates() {
   };
 }
 
+function defaultPatCopies() {
+  const now = Date.now();
+  return [
+    { id: uid('pat'), text: '{me} 拍了拍 {them}', createdAt: now },
+    { id: uid('pat'), text: '{me} 轻轻拍了拍 {them} 的头', createdAt: now + 1 },
+    { id: uid('pat'), text: '{me} 戳了戳 {them}', createdAt: now + 2 },
+    { id: uid('pat'), text: '{me} 拍了拍 {them} 的肩膀说“在呢”', createdAt: now + 3 },
+    { id: uid('pat'), text: '{me} 悄悄拍了拍 {them}', createdAt: now + 4 },
+  ];
+}
+
+function defaultMoodOptions() {
+  return ['平静', '开心', '有点累', '想你', '放空', '晚安'];
+}
+
 function createDefaultState() {
   const now = Date.now();
   const dailyId = uid('cat');
+  const patCopies = defaultPatCopies();
   return {
     version: APP_VERSION,
     settings: {
@@ -243,6 +263,14 @@ function createDefaultState() {
       letterDailyChance: 35,
       letterContentSource: 'mix',
       letterNotify: true,
+      patProactiveEnabled: false,
+      patProactiveChance: 30,
+      patCopyMode: 'random',
+      patFixedCopyId: patCopies[0].id,
+      doodleEnabled: true,
+      doodleChance: 22,
+      imageAutoEnabled: false,
+      imageAutoChance: 35,
     },
     profile: {
       contactName: '林',
@@ -263,7 +291,11 @@ function createDefaultState() {
     },
     messages: [],
     sounds: [],
-    stickers: [],
+    stickers: { mine: [], theirs: [] },
+    images: { mine: [], theirs: [] },
+    nicknames: { mine: [], theirs: [] },
+    moodOptions: defaultMoodOptions(),
+    patCopies,
     questionnaires: defaultQuestionnaires(),
     questionnaireResults: [],
     records: [],
@@ -287,11 +319,16 @@ function normalizeDateValue(value) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function normalizeStickers(raw) {
+function isImageData(value, allowAnyImage = false) {
+  if (typeof value !== 'string' || !value.startsWith('data:image/')) return false;
+  return allowAnyImage ? /^data:image\/[a-z0-9.+-]+(;[a-z0-9=._-]+)*,/i.test(value) : true;
+}
+
+function normalizeStickerList(raw) {
   const seen = new Set();
   return Array.isArray(raw)
     ? raw
-        .filter((sticker) => sticker && typeof sticker === 'object' && typeof sticker.data === 'string' && sticker.data.startsWith('data:image'))
+        .filter((sticker) => sticker && typeof sticker === 'object' && isImageData(sticker.data))
         .map((sticker, index) => {
           let id = typeof sticker.id === 'string' && sticker.id ? sticker.id : uid('sticker');
           if (seen.has(id)) id = uid('sticker');
@@ -304,6 +341,92 @@ function normalizeStickers(raw) {
           };
         })
     : [];
+}
+
+function normalizeStickers(raw) {
+  if (Array.isArray(raw)) {
+    // Legacy single library: keep it usable on both sides.
+    return { mine: normalizeStickerList(raw), theirs: normalizeStickerList(raw) };
+  }
+  const source = raw && typeof raw === 'object' ? raw : {};
+  return { mine: normalizeStickerList(source.mine), theirs: normalizeStickerList(source.theirs) };
+}
+
+function normalizeImageLibrary(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const normalizeSide = (list) => {
+    const seen = new Set();
+    return Array.isArray(list)
+      ? list
+          .filter((image) => image && typeof image === 'object' && isImageData(image.data))
+          .map((image, index) => {
+            let id = typeof image.id === 'string' && image.id ? image.id : uid('img');
+            if (seen.has(id)) id = uid('img');
+            seen.add(id);
+            return {
+              id,
+              data: image.data,
+              createdAt: clampNumber(image.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+            };
+          })
+      : [];
+  };
+  return { mine: normalizeSide(source.mine), theirs: normalizeSide(source.theirs) };
+}
+
+function normalizeNicknames(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const normalizeSide = (list) => {
+    const seen = new Set();
+    const result = [];
+    if (!Array.isArray(list)) return result;
+    for (const item of list) {
+      const text = String(item ?? '').trim().slice(0, 30);
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      result.push(text);
+      if (result.length >= 60) break;
+    }
+    return result;
+  };
+  return { mine: normalizeSide(source.mine), theirs: normalizeSide(source.theirs) };
+}
+
+function normalizeMoodOptions(raw) {
+  const seen = new Set();
+  const result = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const text = String(item ?? '').trim().slice(0, 12);
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      result.push(text);
+      if (result.length >= 24) break;
+    }
+  }
+  return result.length ? result : defaultMoodOptions();
+}
+
+function normalizePatCopies(raw) {
+  const seen = new Set();
+  const result = [];
+  if (Array.isArray(raw)) {
+    for (const [index, item] of raw.entries()) {
+      const source = item && typeof item === 'object' ? item : { text: item };
+      const text = typeof source.text === 'string' ? source.text.trim().slice(0, 80) : '';
+      if (!text) continue;
+      let id = typeof source.id === 'string' && source.id ? source.id : uid('pat');
+      if (seen.has(id)) id = uid('pat');
+      seen.add(id);
+      result.push({
+        id,
+        text,
+        createdAt: clampNumber(source.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+      });
+      if (result.length >= 80) break;
+    }
+  }
+  return result.length ? result : defaultPatCopies();
 }
 
 function normalizeQuestionList(raw) {
@@ -443,6 +566,8 @@ function normalizeRecords(raw) {
         date,
         mine,
         theirs,
+        myMood: typeof record.myMood === 'string' ? record.myMood.trim().slice(0, 12) : '',
+        theirMood: typeof record.theirMood === 'string' ? record.theirMood.trim().slice(0, 12) : '',
         createdAt: clampNumber(record.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
         updatedAt: clampNumber(record.updatedAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
       };
@@ -597,12 +722,20 @@ function normalizeState(raw) {
   settings.letterDailyChance = clampNumber(settings.letterDailyChance, 0, 100, 35);
   settings.letterContentSource = ['templates', 'cards', 'mix'].includes(settings.letterContentSource) ? settings.letterContentSource : 'mix';
   settings.letterNotify = pickBoolean(settings.letterNotify, true);
+  settings.patProactiveEnabled = pickBoolean(settings.patProactiveEnabled, false);
+  settings.patProactiveChance = clampNumber(settings.patProactiveChance, 0, 100, 30);
+  settings.patCopyMode = settings.patCopyMode === 'fixed' ? 'fixed' : 'random';
+  settings.patFixedCopyId = typeof settings.patFixedCopyId === 'string' ? settings.patFixedCopyId : '';
+  settings.doodleEnabled = pickBoolean(settings.doodleEnabled, true);
+  settings.doodleChance = clampNumber(settings.doodleChance, 0, 100, 22);
+  settings.imageAutoEnabled = pickBoolean(settings.imageAutoEnabled, false);
+  settings.imageAutoChance = clampNumber(settings.imageAutoChance, 0, 100, 35);
 
   const profile = { ...base.profile, ...(raw.profile && typeof raw.profile === 'object' ? raw.profile : {}) };
-  profile.contactName = typeof profile.contactName === 'string' ? profile.contactName : '林';
-  profile.myName = typeof profile.myName === 'string' ? profile.myName : '我';
-  profile.contactAvatar = typeof profile.contactAvatar === 'string' && profile.contactAvatar ? profile.contactAvatar : null;
-  profile.myAvatar = typeof profile.myAvatar === 'string' && profile.myAvatar ? profile.myAvatar : null;
+  profile.contactName = typeof profile.contactName === 'string' ? profile.contactName.slice(0, 30) : '林';
+  profile.myName = typeof profile.myName === 'string' ? profile.myName.slice(0, 30) : '我';
+  profile.contactAvatar = isImageData(profile.contactAvatar) ? profile.contactAvatar : null;
+  profile.myAvatar = isImageData(profile.myAvatar) ? profile.myAvatar : null;
 
   const rawCards = raw.cards && typeof raw.cards === 'object' ? raw.cards : {};
   const seenCategoryIds = new Set();
@@ -645,6 +778,13 @@ function normalizeState(raw) {
     : [];
 
   const stickers = normalizeStickers(raw.stickers);
+  const images = normalizeImageLibrary(raw.images);
+  const nicknames = normalizeNicknames(raw.nicknames);
+  const moodOptions = normalizeMoodOptions(raw.moodOptions);
+  const patCopies = normalizePatCopies(raw.patCopies);
+  if (!patCopies.some((copy) => copy.id === settings.patFixedCopyId)) {
+    settings.patFixedCopyId = patCopies[0].id;
+  }
   const seenMessageIds = new Set();
   const messages = Array.isArray(raw.messages)
     ? raw.messages
@@ -653,7 +793,7 @@ function normalizeState(raw) {
           let id = typeof message.id === 'string' && message.id ? message.id : uid('msg');
           if (seenMessageIds.has(id)) id = uid('msg');
           seenMessageIds.add(id);
-          const type = ['text', 'sticker', 'survey', 'record'].includes(message.type) ? message.type : 'text';
+          const type = ['text', 'sticker', 'doodle', 'survey', 'record', 'pat'].includes(message.type) ? message.type : 'text';
           const text = typeof message.text === 'string' ? message.text : '';
           let quote = null;
           if (message.quote && typeof message.quote === 'object' && typeof message.quote.text === 'string') {
@@ -673,13 +813,21 @@ function normalizeState(raw) {
           };
           if (type === 'sticker') {
             const stickerId = typeof message.stickerId === 'string' ? message.stickerId : '';
-            let data = typeof message.data === 'string' && message.data.startsWith('data:image') ? message.data : '';
+            let data = isImageData(message.data) ? message.data : '';
             if (!data && stickerId) {
-              const sticker = stickers.find((item) => item.id === stickerId);
+              const sticker = [...stickers.mine, ...stickers.theirs].find((item) => item.id === stickerId);
               if (sticker) data = sticker.data;
             }
             if (!data) return null;
             return { ...base, stickerId, data };
+          }
+          if (type === 'doodle') {
+            if (!isImageData(message.data)) return null;
+            return { ...base, data: message.data };
+          }
+          if (type === 'pat') {
+            if (!text.trim()) return null;
+            return { ...base, text: text.trim().slice(0, 160) };
           }
           if (type === 'survey') {
             const survey = normalizeSurveyMessage(message.survey, base.ts);
@@ -695,6 +843,8 @@ function normalizeState(raw) {
                 date,
                 mine: typeof rawRecord.mine === 'string' ? rawRecord.mine : '',
                 theirs: typeof rawRecord.theirs === 'string' ? rawRecord.theirs : '',
+                myMood: typeof rawRecord.myMood === 'string' ? rawRecord.myMood.trim().slice(0, 12) : '',
+                theirMood: typeof rawRecord.theirMood === 'string' ? rawRecord.theirMood.trim().slice(0, 12) : '',
               },
             };
           }
@@ -741,6 +891,10 @@ function normalizeState(raw) {
     messages,
     sounds,
     stickers,
+    images,
+    nicknames,
+    moodOptions,
+    patCopies,
     questionnaires,
     questionnaireResults,
     records,
@@ -793,19 +947,40 @@ async function idbPut(key, value) {
 }
 
 async function loadPersistedState() {
-  try {
-    const value = await idbGet(DB_KEY);
-    if (value) return normalizeState(value);
-  } catch (error) {
-    // Fall through to localStorage.
-  }
+  const candidates = [];
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (raw) return normalizeState(JSON.parse(raw));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        candidates.push({ source: 'local', savedAt: Number(parsed.savedAt) || -1, value: parsed });
+      }
+    }
   } catch (error) {
-    // Use defaults.
+    // Ignore unreadable localStorage and try IndexedDB.
   }
-  return createDefaultState();
+  try {
+    const value = await idbGet(DB_KEY);
+    if (value && typeof value === 'object') {
+      // Legacy IndexedDB data has no savedAt and loses against newer localStorage saves.
+      candidates.push({ source: 'idb', savedAt: Number(value.savedAt) || 0, value });
+    }
+  } catch (error) {
+    // Ignore IndexedDB failures.
+  }
+  if (!candidates.length) return createDefaultState();
+  candidates.sort((a, b) => b.savedAt - a.savedAt);
+  const best = candidates[0];
+  const normalized = normalizeState(best.value);
+  if (best.source === 'idb') {
+    // Migrate legacy IndexedDB data into localStorage.
+    try {
+      await idbPut(DB_KEY, { ...best.value, savedAt: best.savedAt || 1 });
+    } catch (error) {
+      // Ignore write-back failures.
+    }
+  }
+  return normalized;
 }
 
 async function saveNow() {
@@ -813,14 +988,17 @@ async function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
+  state.savedAt = Date.now();
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(state));
+    return;
+  } catch (error) {
+    // localStorage is unavailable or full; fall back to IndexedDB.
+  }
   try {
     await idbPut(DB_KEY, state);
   } catch (error) {
-    try {
-      localStorage.setItem(LS_KEY, JSON.stringify(state));
-    } catch (storageError) {
-      toast('存储空间不足');
-    }
+    toast('存储空间不足');
   }
 }
 
@@ -941,17 +1119,18 @@ function startClock() {
   clockTimer = setInterval(tickHomeClock, 15000);
 }
 
-function avatarHTML(avatar, name, extraClass = '') {
+function avatarHTML(avatar, name, extraClass = '', attrs = '') {
   const safeClass = extraClass ? ` ${extraClass}` : '';
-  if (avatar) {
-    return `<span class="avatar${safeClass}"><img src="${escapeHTML(avatar)}" alt=""></span>`;
+  const attrText = attrs ? ` ${attrs}` : '';
+  if (avatar && isImageData(avatar)) {
+    return `<span class="avatar${safeClass}"${attrText}><img src="${escapeHTML(avatar)}" alt=""></span>`;
   }
   const initial = String(name || '').trim().slice(0, 1);
-  return `<span class="avatar${safeClass}${initial ? '' : ' avatar-empty'}">${initial ? escapeHTML(initial) : ''}</span>`;
+  return `<span class="avatar${safeClass}${initial ? '' : ' avatar-empty'}"${attrText}>${initial ? escapeHTML(initial) : ''}</span>`;
 }
 
 function openScreen(name) {
-  if (!['chat', 'cards', 'surveys', 'records', 'letters', 'profile', 'settings'].includes(name)) return;
+  if (!['chat', 'cards', 'surveys', 'records', 'letters', 'images', 'profile', 'settings'].includes(name)) return;
   closeModal(true);
   if (name === 'chat') {
     markAllUserMessagesRead();
@@ -961,6 +1140,7 @@ function openScreen(name) {
   if (name === 'surveys') renderSurveys();
   if (name === 'records') renderRecords();
   if (name === 'letters') renderLetters();
+  if (name === 'images') renderImages();
   if (name === 'profile') renderProfile();
   if (name === 'settings') renderSettings();
   document.querySelectorAll('.app-screen').forEach((screen) => {
@@ -1272,6 +1452,8 @@ function quoteMarkup(quote) {
 
 function messageQuoteText(message) {
   if (message.type === 'sticker') return '[表情]';
+  if (message.type === 'doodle') return '[涂鸦]';
+  if (message.type === 'pat') return '[拍一拍]';
   if (message.type === 'survey') return `问卷：${message.survey ? message.survey.title : ''}`;
   if (message.type === 'record') return `记录：${message.record ? message.record.date : ''}`;
   return message.text || '';
@@ -1292,6 +1474,9 @@ function messageBubbleContent(message) {
   if (message.type === 'sticker') {
     return `${quote}<img src="${escapeHTML(message.data)}" alt="表情">`;
   }
+  if (message.type === 'doodle') {
+    return `${quote}<img src="${escapeHTML(message.data)}" alt="涂鸦">`;
+  }
   if (message.type === 'survey') {
     const survey = message.survey || {};
     return `${quote}<div class="survey-kicker">问卷</div><strong class="survey-card-title">${escapeHTML(survey.title || '问卷')}</strong>${survey.desc ? `<p class="survey-card-desc">${escapeHTML(survey.desc)}</p>` : ''}<span class="survey-card-status">${escapeHTML(surveyMessageStatus(message))}</span>`;
@@ -1299,23 +1484,27 @@ function messageBubbleContent(message) {
   if (message.type === 'record') {
     const record = message.record || {};
     const preview = [record.mine, record.theirs].map((item) => String(item || '').trim()).filter(Boolean).join(' / ');
-    return `${quote}<span class="record-card-date">${escapeHTML(record.date || '')}</span><strong class="record-card-title">今日记录</strong>${preview ? `<p class="record-card-copy">${escapeHTML(preview)}</p>` : ''}`;
+    const moodLine = [record.myMood, record.theirMood].filter(Boolean).join(' · ');
+    return `${quote}<span class="record-card-date">${escapeHTML(record.date || '')}${moodLine ? ` · ${escapeHTML(moodLine)}` : ''}</span><strong class="record-card-title">今日记录</strong>${preview ? `<p class="record-card-copy">${escapeHTML(preview)}</p>` : ''}`;
   }
   return `${quote}${escapeHTML(message.text)}`;
 }
 
 function messageMarkup(message, { showName = state.settings.showName } = {}) {
+  if (message.type === 'pat') {
+    return `<div class="pat-row" data-message-id="${message.id}"><span class="pat-text">${escapeHTML(message.text)}</span></div>`;
+  }
   const isMe = message.side === 'me';
   const showAvatar = state.settings.showAvatar;
   const revealed = ui.revealedMeta.has(message.id);
   const always = state.settings.showTime;
   const name = isMe ? state.profile.myName : state.profile.contactName;
-  const avatar = showAvatar ? avatarHTML(isMe ? state.profile.myAvatar : state.profile.contactAvatar, name, isMe ? 'msg-avatar avatar-me' : 'msg-avatar') : '';
+  const avatar = showAvatar ? avatarHTML(isMe ? state.profile.myAvatar : state.profile.contactAvatar, name, isMe ? 'msg-avatar avatar-me' : 'msg-avatar', `data-pat-avatar="${isMe ? 'me' : 'them'}" role="button" tabindex="0" aria-label="拍一拍"`) : '';
   const readClass = state.settings.readStyle === 'italic' ? ' read-italic' : state.settings.readStyle === 'pill' ? ' read-pill' : '';
   const readLabel = state.settings.showRead && isMe && message.read
     ? `<span class="meta-read${readClass}">${escapeHTML(state.settings.readLabel || '已读')}</span>`
     : '';
-  const bubbleClass = message.type === 'sticker' ? ' sticker-bubble' : message.type === 'survey' ? ' survey-bubble' : message.type === 'record' ? ' record-bubble' : '';
+  const bubbleClass = message.type === 'sticker' ? ' sticker-bubble' : message.type === 'doodle' ? ' sticker-bubble doodle-bubble' : message.type === 'survey' ? ' survey-bubble' : message.type === 'record' ? ' record-bubble' : '';
   const saveButton = isMe && message.type === 'text'
     ? `<button class="meta-action" type="button" data-meta-action="save" data-id="${message.id}" aria-label="存入字卡">${ICONS.card}</button>`
     : '';
@@ -1455,16 +1644,24 @@ function pickReplyCards() {
 }
 
 function pickIncomingSticker() {
-  if (!state.settings.stickerRandomEnabled || !state.stickers.length) return null;
+  const pool = state.stickers.theirs;
+  if (!state.settings.stickerRandomEnabled || !pool.length) return null;
   if (!randomChance(state.settings.stickerChance)) return null;
-  return state.stickers[randomInt(0, state.stickers.length - 1)];
+  return pool[randomInt(0, pool.length - 1)];
+}
+
+function pickIncomingDoodle() {
+  if (!state.settings.doodleEnabled) return null;
+  if (!randomChance(state.settings.doodleChance)) return null;
+  return generateRandomDoodleDataUrl();
 }
 
 function startReply() {
   if (replyPending) return;
   const hasCards = activeCards().length > 0;
-  const hasSticker = state.settings.stickerRandomEnabled && state.stickers.length > 0;
-  if (!hasCards && !hasSticker) {
+  const hasSticker = state.settings.stickerRandomEnabled && state.stickers.theirs.length > 0;
+  const hasDoodle = state.settings.doodleEnabled;
+  if (!hasCards && !hasSticker && !hasDoodle) {
     toast('字卡库中没有可用内容');
     return;
   }
@@ -1484,47 +1681,65 @@ function startReply() {
   }, delay);
 }
 
-function emitReplySequence(cards, sticker, quote, onDone) {
-  const finish = () => {
-    if (sticker) {
-      const timer = setTimeout(() => {
-        addIncomingSticker(sticker);
+function emitReplySequence(cards, sticker, doodle, quote, onDone) {
+  const extras = [];
+  if (sticker) extras.push({ kind: 'sticker', sticker });
+  if (doodle) extras.push({ kind: 'doodle', data: doodle });
+  const sendExtra = (extra, extraQuote = null) => {
+    if (extra.kind === 'sticker') addIncomingSticker(extra.sticker, extraQuote);
+    else addIncomingDoodle(extra.data, extraQuote);
+  };
+  const runExtras = (startIndex, firstQuote = null) => {
+    let index = startIndex;
+    const step = () => {
+      if (index >= extras.length) {
         onDone();
+        return;
+      }
+      const extra = extras[index];
+      index += 1;
+      const timer = setTimeout(() => {
+        sendExtra(extra, index - 1 === startIndex ? firstQuote : null);
+        step();
       }, randomInt(420, 950));
       sequenceTimers.push(timer);
-    } else {
-      onDone();
-    }
+    };
+    step();
   };
   if (!cards.length) {
-    if (sticker) {
-      playMessageSound();
-      addIncomingSticker(sticker, quote);
+    if (!extras.length) {
       onDone();
-    } else {
-      onDone();
+      return;
     }
+    playMessageSound();
+    sendExtra(extras[0], quote);
+    if (extras.length > 1) runExtras(1);
+    else onDone();
     return;
   }
   playMessageSound();
   if (state.settings.consecutiveEnabled) {
     const separator = ['，', '；', '、', '。', ' / ', ' · '][randomInt(0, 5)];
     addIncomingMessage(cards.map((card) => card.text).join(separator), quote);
-    finish();
+    if (extras.length) runExtras(0);
+    else onDone();
     return;
   }
   let index = 0;
   const next = () => {
     if (index >= cards.length) {
-      finish();
+      if (extras.length) runExtras(0);
+      else onDone();
       return;
     }
     addIncomingMessage(cards[index].text, index === 0 ? quote : null);
     index += 1;
     if (index < cards.length) {
       sequenceTimers.push(setTimeout(next, randomInt(480, 1100)));
+    } else if (extras.length) {
+      runExtras(0);
     } else {
-      finish();
+      onDone();
     }
   };
   next();
@@ -1533,11 +1748,12 @@ function emitReplySequence(cards, sticker, quote, onDone) {
 function deliverReply() {
   const cards = pickReplyCards();
   const sticker = pickIncomingSticker();
-  if (!cards.length && !sticker) {
+  const doodle = pickIncomingDoodle();
+  if (!cards.length && !sticker && !doodle) {
     finishReply();
     return;
   }
-  emitReplySequence(cards, sticker, pickQuote(), finishReply);
+  emitReplySequence(cards, sticker, doodle, pickQuote(), finishReply);
 }
 
 function addIncomingMessage(text, quote = null) {
@@ -1552,6 +1768,7 @@ function addIncomingMessage(text, quote = null) {
   };
   state.messages.push(message);
   markAllUserMessagesRead();
+  maybeAutoOpponentPersona();
   persist();
   if (ui.screen === 'chat') renderChat({ forceScroll: true });
   notifyIncoming(text);
@@ -1571,9 +1788,29 @@ function addIncomingSticker(sticker, quote = null) {
   };
   state.messages.push(message);
   markAllUserMessagesRead();
+  maybeAutoOpponentPersona();
   persist();
   if (ui.screen === 'chat') renderChat({ forceScroll: true });
   notifyIncoming('发来一张表情');
+}
+
+function addIncomingDoodle(data, quote = null) {
+  const message = {
+    id: uid('msg'),
+    side: 'them',
+    type: 'doodle',
+    text: '',
+    data,
+    ts: Date.now(),
+    read: true,
+    quote,
+  };
+  state.messages.push(message);
+  markAllUserMessagesRead();
+  maybeAutoOpponentPersona();
+  persist();
+  if (ui.screen === 'chat') renderChat({ forceScroll: true });
+  notifyIncoming('发来一张涂鸦');
 }
 
 function sendStickerMessage(sticker) {
@@ -1584,6 +1821,27 @@ function sendStickerMessage(sticker) {
     text: '',
     stickerId: sticker.id,
     data: sticker.data,
+    ts: Date.now(),
+    read: false,
+    quote: null,
+  };
+  state.messages.push(message);
+  playMessageSound();
+  persist();
+  if (ui.screen !== 'chat') openScreen('chat');
+  renderChat({ forceScroll: true });
+  scheduleReadReceipt(message.id);
+  startReply();
+}
+
+function sendDoodleMessage(data) {
+  if (!isImageData(data)) return;
+  const message = {
+    id: uid('msg'),
+    side: 'me',
+    type: 'doodle',
+    text: '',
+    data,
     ts: Date.now(),
     read: false,
     quote: null,
@@ -1646,6 +1904,8 @@ function sendRecordToChat(record) {
       date: record.date,
       mine: record.mine,
       theirs: record.theirs,
+      myMood: record.myMood || '',
+      theirMood: record.theirMood || '',
     },
   };
   state.messages.push(message);
@@ -1653,6 +1913,103 @@ function sendRecordToChat(record) {
   toast('记录已发送到对话');
   openScreen('chat');
   renderChat({ forceScroll: true });
+}
+
+/* Persona and pat-poke */
+
+function resolvePatText(template, pattor, target) {
+  return String(template || '')
+    .replace(/\{me\}/g, pattor)
+    .replace(/\{them\}/g, target)
+    .trim();
+}
+
+function addPatMessage({ by = 'me', target = 'them' } = {}) {
+  const copies = state.patCopies.length ? state.patCopies : defaultPatCopies();
+  let copy;
+  if (state.settings.patCopyMode === 'fixed') {
+    copy = copies.find((item) => item.id === state.settings.patFixedCopyId) || copies[0];
+  } else {
+    copy = copies[randomInt(0, copies.length - 1)];
+  }
+  const pattor = by === 'me' ? (state.profile.myName || '我') : (state.profile.contactName || '对方');
+  let targetName;
+  if (target === 'self') targetName = '自己';
+  else if (target === 'me') targetName = state.profile.myName || '我';
+  else targetName = state.profile.contactName || '对方';
+  const text = resolvePatText(copy.text, pattor, targetName) || `${pattor} 拍了拍 ${targetName}`;
+  const message = {
+    id: uid('msg'),
+    side: by,
+    type: 'pat',
+    text,
+    ts: Date.now(),
+    read: true,
+    quote: null,
+  };
+  state.messages.push(message);
+  if (by === 'me') playMessageSound();
+  markAllUserMessagesRead();
+  persist();
+  if (ui.screen === 'chat') renderChat({ forceScroll: true });
+  else if (by === 'them') notifyIncoming(text);
+  return message;
+}
+
+function patAvatarBySide(side) {
+  if (side === 'them') addPatMessage({ by: 'me', target: 'them' });
+  else addPatMessage({ by: 'me', target: 'self' });
+}
+
+function maybeProactivePat() {
+  if (!state.settings.patProactiveEnabled) return false;
+  if (!randomChance(state.settings.patProactiveChance)) return false;
+  addPatMessage({ by: 'them', target: 'me' });
+  return true;
+}
+
+function pickDifferentFrom(list, current) {
+  const options = list.filter((item) => item !== current);
+  const pool = options.length ? options : list;
+  return pool[randomInt(0, pool.length - 1)];
+}
+
+function maybeAutoOpponentPersona() {
+  if (!state.settings.imageAutoEnabled) return;
+  const chance = clampNumber(state.settings.imageAutoChance, 0, 100, 35);
+  let changed = false;
+  if (state.images.theirs.length && randomChance(chance)) {
+    const dataList = state.images.theirs.map((item) => item.data);
+    const nextAvatar = dataList.length > 1 ? pickDifferentFrom(dataList, state.profile.contactAvatar) : dataList[0];
+    if (nextAvatar && nextAvatar !== state.profile.contactAvatar) {
+      state.profile.contactAvatar = nextAvatar;
+      changed = true;
+    }
+  }
+  if (state.nicknames.theirs.length > 1 && randomChance(chance)) {
+    const next = pickDifferentFrom(state.nicknames.theirs, state.profile.contactName);
+    if (next && next !== state.profile.contactName) {
+      state.profile.contactName = next;
+      changed = true;
+    }
+  }
+  if (state.nicknames.mine.length > 1 && randomChance(chance)) {
+    const next = pickDifferentFrom(state.nicknames.mine, state.profile.myName);
+    if (next && next !== state.profile.myName) {
+      state.profile.myName = next;
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  persist();
+  if (ui.screen === 'chat') {
+    renderChat();
+    renderChatHeader();
+  }
+  if (ui.screen === 'profile') renderProfile();
+  if (ui.screen === 'images') renderImages();
+  if (ui.screen === 'cards') renderCards();
+  if (ui.screen === 'letters') renderLetters();
 }
 
 function finishReply() {
@@ -1740,6 +2097,11 @@ function toggleMessageMeta(messageId) {
 
 function handleChatClick(event) {
   if (Date.now() < ui.longPressUntil) return;
+  const patAvatar = event.target.closest('[data-pat-avatar]');
+  if (patAvatar) {
+    patAvatarBySide(patAvatar.dataset.patAvatar);
+    return;
+  }
   const metaAction = event.target.closest('[data-meta-action]');
   if (metaAction) {
     const message = state.messages.find((item) => item.id === metaAction.dataset.id);
@@ -1766,7 +2128,7 @@ function handleChatClick(event) {
     openRecordMessage(message);
     return;
   }
-  if (message.type === 'sticker') return;
+  if (message.type === 'sticker' || message.type === 'doodle' || message.type === 'pat') return;
   if (message.side === 'me') {
     openCardFromMessage(message);
   }
@@ -1787,6 +2149,12 @@ function bindChatInteractions() {
   els.chatMessages.addEventListener('click', handleChatClick);
   els.chatMessages.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
+    const avatar = event.target.closest('[data-pat-avatar]');
+    if (avatar) {
+      event.preventDefault();
+      avatar.click();
+      return;
+    }
     const bubble = event.target.closest('.bubble');
     if (!bubble) return;
     event.preventDefault();
@@ -1822,6 +2190,7 @@ function bindChatInteractions() {
   });
   els.chatMenuBtn.addEventListener('click', openChatMenu);
   els.stickerBtn.addEventListener('click', openStickerPanel);
+  if (els.doodleBtn) els.doodleBtn.addEventListener('click', openDoodleSheet);
   els.talkBtn.addEventListener('click', startReply);
   els.composer.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -2772,12 +3141,67 @@ function renderSettings() {
       <h2 class="settings-title">表情</h2>
       <div class="settings-card">
         <div class="toggle-grid settings-toggle-grid">
-          <div class="toggle-cell"><span>随机表情</span>${switchMarkup('stickerRandomEnabled', '随机表情')}</div>
+          <div class="toggle-cell"><span>对方随机发表情</span>${switchMarkup('stickerRandomEnabled', '对方随机发表情')}</div>
           <div class="toggle-cell"><span>表情管理</span><button class="mini-button" type="button" data-action="manage-stickers">打开</button></div>
         </div>
         <div class="setting-stack">
           <div class="setting-stack-head"><label>发送概率</label><output data-output="stickerChance">${Math.round(settings.stickerChance)}%</output></div>
           <input class="range" type="range" min="0" max="100" value="${settings.stickerChance}" data-field="stickerChance" style="--range-progress:${rangeProgress(settings.stickerChance, 0, 100)}">
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">拍一拍</h2>
+      <div class="settings-card">
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>对方主动拍一拍</label>${switchMarkup('patProactiveEnabled', '对方主动拍一拍')}</div>
+          <div class="dual-range">
+            <input class="range" type="range" min="0" max="100" value="${settings.patProactiveChance}" data-field="patProactiveChance" style="--range-progress:${rangeProgress(settings.patProactiveChance, 0, 100)}">
+            <output data-output="patProactiveChance">${Math.round(settings.patProactiveChance)}%</output>
+          </div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>文案方式</label><button class="text-button" type="button" data-action="manage-pat-copies">管理文案</button></div>
+          <div class="segmented">
+            <button type="button" data-pat-mode="random" class="${settings.patCopyMode === 'random' ? 'is-active' : ''}">随机文案</button>
+            <button type="button" data-pat-mode="fixed" class="${settings.patCopyMode === 'fixed' ? 'is-active' : ''}">固定文案</button>
+          </div>
+          <div class="pat-fixed-select"${settings.patCopyMode === 'fixed' ? '' : ' hidden'}>
+            <select class="quiet-select" data-field="patFixedCopyId" aria-label="固定文案">
+              ${state.patCopies.map((copy) => `<option value="${copy.id}"${copy.id === settings.patFixedCopyId ? ' selected' : ''}>${escapeHTML(copy.text)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">涂鸦</h2>
+      <div class="settings-card">
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>对方随机涂鸦</label>${switchMarkup('doodleEnabled', '对方随机涂鸦')}</div>
+          <div class="dual-range">
+            <input class="range" type="range" min="0" max="100" value="${settings.doodleChance}" data-field="doodleChance" style="--range-progress:${rangeProgress(settings.doodleChance, 0, 100)}">
+            <output data-output="doodleChance">${Math.round(settings.doodleChance)}%</output>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">形象库</h2>
+      <div class="settings-card">
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>对方自动更换形象</label>${switchMarkup('imageAutoEnabled', '对方自动更换形象')}</div>
+          <div class="dual-range">
+            <input class="range" type="range" min="0" max="100" value="${settings.imageAutoChance}" data-field="imageAutoChance" style="--range-progress:${rangeProgress(settings.imageAutoChance, 0, 100)}">
+            <output data-output="imageAutoChance">${Math.round(settings.imageAutoChance)}%</output>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">形象与称呼</span>
+          <button class="mini-button" type="button" data-action="open-images">打开</button>
         </div>
       </div>
     </section>
@@ -2969,6 +3393,32 @@ function handleSettingInput(input, commit = false) {
     persist();
     return;
   }
+  if (key === 'doodleChance') {
+    state.settings.doodleChance = clampNumber(input.value, 0, 100, 22);
+    paintRange(input);
+    updateOutput('doodleChance', `${Math.round(state.settings.doodleChance)}%`);
+    persist();
+    return;
+  }
+  if (key === 'patProactiveChance') {
+    state.settings.patProactiveChance = clampNumber(input.value, 0, 100, 30);
+    paintRange(input);
+    updateOutput('patProactiveChance', `${Math.round(state.settings.patProactiveChance)}%`);
+    persist();
+    return;
+  }
+  if (key === 'imageAutoChance') {
+    state.settings.imageAutoChance = clampNumber(input.value, 0, 100, 35);
+    paintRange(input);
+    updateOutput('imageAutoChance', `${Math.round(state.settings.imageAutoChance)}%`);
+    persist();
+    return;
+  }
+  if (key === 'patFixedCopyId') {
+    state.settings.patFixedCopyId = input.value;
+    persist();
+    return;
+  }
   if (key === 'surveyDelayMin' || key === 'surveyDelayMax') {
     if (!commit) return;
     let value = clampNumber(input.value, 0, 600, state.settings[key]);
@@ -3152,6 +3602,13 @@ function bindSettingsInteractions() {
       renderSettings();
       return;
     }
+    const patMode = event.target.closest('[data-pat-mode]');
+    if (patMode) {
+      state.settings.patCopyMode = patMode.dataset.patMode === 'fixed' ? 'fixed' : 'random';
+      persist();
+      renderSettings();
+      return;
+    }
     const action = event.target.closest('[data-action]');
     if (action) {
       const name = action.dataset.action;
@@ -3166,6 +3623,8 @@ function bindSettingsInteractions() {
       if (name === 'export-cards') exportCardsTxt();
       if (name === 'import-cards') importCardsTxt();
       if (name === 'manage-stickers') openStickerPanel();
+      if (name === 'manage-pat-copies') openPatCopyManager();
+      if (name === 'open-images') openScreen('images');
       if (name === 'manage-letter-templates') openLetterTemplateLibrary();
       if (name === 'reset-all') resetAllData();
       return;
@@ -3187,41 +3646,67 @@ function bindSettingsInteractions() {
 
 /* Stickers */
 
-function stickerGridMarkup() {
-  if (!state.stickers.length) {
-    return '<div class="sticker-empty">还没有表情，上传一张吧</div>';
+function stickerSectionLabel(section) {
+  return section === 'theirs' ? '对方的表情包' : '我的表情包';
+}
+
+function stickerGridMarkup(section) {
+  const list = state.stickers[section] || [];
+  if (!list.length) {
+    return `<div class="sticker-empty">${section === 'theirs' ? '对方的表情包还是空的' : '还没有表情，上传一张吧'}</div>`;
   }
-  return state.stickers.map((sticker) => `
+  return list.map((sticker) => `
     <div class="sticker-tile">
-      <button class="sticker-send" type="button" data-sticker-send="${sticker.id}" aria-label="发送表情">
+      <button class="sticker-send" type="button" data-sticker-send="${sticker.id}" data-sticker-section="${section}" aria-label="发送表情">
         <img src="${escapeHTML(sticker.data)}" alt="">
       </button>
-      <button class="sticker-delete" type="button" data-sticker-delete="${sticker.id}" aria-label="删除表情">${ICONS.close}</button>
+      <button class="sticker-delete" type="button" data-sticker-delete="${sticker.id}" data-sticker-section="${section}" aria-label="删除表情">${ICONS.close}</button>
     </div>`).join('');
 }
 
-function refreshStickerPanel(sheet) {
-  const grid = sheet.querySelector('[data-sticker-grid]');
-  if (grid) grid.innerHTML = stickerGridMarkup();
+function stickerLibraryMarkup(section) {
+  return `
+    <div class="sticker-panel-actions">
+      <button class="mini-button" type="button" data-sticker-upload="${section}">上传</button>
+      <button class="mini-button" type="button" data-sticker-random="${section}">随机发送</button>
+      <button class="mini-button" type="button" data-sticker-export="${section}">导出</button>
+      <button class="mini-button" type="button" data-sticker-import="${section}">导入</button>
+    </div>
+    <div class="sticker-grid" data-sticker-grid="${section}">${stickerGridMarkup(section)}</div>`;
+}
+
+function refreshStickerPanel(sheet, section) {
+  const grid = sheet.querySelector(`[data-sticker-grid="${section}"]`);
+  if (grid) grid.innerHTML = stickerGridMarkup(section);
 }
 
 function checkStickerStorage() {
-  const total = state.stickers.reduce((sum, sticker) => sum + sticker.data.length, 0);
+  const total = [...state.stickers.mine, ...state.stickers.theirs].reduce((sum, sticker) => sum + sticker.data.length, 0);
   if (total > 3.5 * 1024 * 1024) toast('表情占用较大，请留意存储空间');
 }
 
-function uploadStickerFiles(sheet) {
+function uploadStickerFiles(section, sheet) {
   pickFile({ accept: 'image/*', multiple: true, onFiles: async (files) => {
     let added = 0;
+    let tooLarge = 0;
     for (const file of files) {
-      if (file.size > 4 * 1024 * 1024) {
+      const isGif = file.type === 'image/gif' || /\.gif$/i.test(file.name || '');
+      const limit = isGif ? 2 * 1024 * 1024 : 6 * 1024 * 1024;
+      if (file.size > limit) {
+        tooLarge += 1;
         toast(`「${file.name}」过大`);
         continue;
       }
       try {
-        const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        const data = await compressImage(file, { maxSize: 256, quality: 0.7, type });
-        state.stickers.push({
+        let data;
+        if (isGif) {
+          data = await readFileAsDataURL(file);
+          if (!isImageData(data)) continue;
+        } else {
+          const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+          data = await compressImage(file, { maxSize: 256, quality: 0.7, type });
+        }
+        state.stickers[section].push({
           id: uid('sticker'),
           name: file.name.replace(/\.[^.]+$/, '') || '表情',
           data,
@@ -3234,41 +3719,58 @@ function uploadStickerFiles(sheet) {
     }
     if (added) {
       persist();
-      refreshStickerPanel(sheet);
+      refreshStickerPanel(sheet, section);
       checkStickerStorage();
       toast(`已添加 ${added} 个表情`);
+    } else if (!tooLarge) {
+      toast('图片无法读取');
     }
   } });
 }
 
-async function deleteSticker(stickerId) {
-  const sticker = state.stickers.find((item) => item.id === stickerId);
+async function deleteSticker(section, stickerId) {
+  const list = state.stickers[section] || [];
+  const sticker = list.find((item) => item.id === stickerId);
   if (!sticker) return;
-  const confirmed = await openConfirm({ title: '删除表情', text: '这个表情将从表情库中移除。', confirmText: '删除', danger: true });
+  const confirmed = await openConfirm({ title: '删除表情', text: `这个表情将从「${stickerSectionLabel(section)}」中移除。`, confirmText: '删除', danger: true });
   if (!confirmed) return;
-  state.stickers = state.stickers.filter((item) => item.id !== stickerId);
+  state.stickers[section] = list.filter((item) => item.id !== stickerId);
   persist();
-  openStickerPanel();
-  if (ui.screen === 'settings') renderSettings();
+  openStickerPanel(section);
   toast('已删除');
 }
 
-function exportStickersJson() {
-  if (!state.stickers.length) {
-    toast('还没有表情');
+function exportStickersJson(section) {
+  const list = state.stickers[section] || [];
+  if (!list.length) {
+    toast('这个表情包还是空的');
     return;
   }
   const payload = {
     app: 'yuyin-stickers',
-    version: 1,
+    version: 2,
+    section,
     exportedAt: new Date().toISOString(),
-    stickers: state.stickers,
+    stickers: list,
   };
-  downloadText(JSON.stringify(payload, null, 2), `yuyin-stickers-${dateStamp()}.json`, 'application/json');
-  toast('表情已导出');
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-stickers-${section}-${dateStamp()}.json`, 'application/json');
+  toast(`${stickerSectionLabel(section)}已导出`);
 }
 
-function importStickersJson() {
+function mergeStickerList(section, list) {
+  const target = state.stickers[section];
+  const existing = new Set(target.map((sticker) => sticker.data));
+  let added = 0;
+  for (const sticker of list) {
+    if (existing.has(sticker.data)) continue;
+    existing.add(sticker.data);
+    target.push({ ...sticker, id: uid('sticker') });
+    added += 1;
+  }
+  return added;
+}
+
+function importStickersJson(clickedSection) {
   pickFile({ accept: '.json,application/json', onFiles: async (files) => {
     let payload;
     try {
@@ -3278,75 +3780,816 @@ function importStickersJson() {
       return;
     }
     const incoming = payload && payload.data ? payload.data : payload;
-    const rawStickers = Array.isArray(incoming.stickers) ? incoming.stickers : [];
-    const stickers = normalizeStickers(rawStickers);
-    if (!stickers.length) {
+    const fromBoth = incoming && typeof incoming === 'object' && incoming.libraries && typeof incoming.libraries === 'object';
+    const targetSection = fromBoth
+      ? null
+      : (incoming && (incoming.section === 'mine' || incoming.section === 'theirs') ? incoming.section : clickedSection);
+    const source = fromBoth
+      ? normalizeStickers(incoming.libraries)
+      : normalizeStickerList(Array.isArray(incoming) ? incoming : incoming && incoming.stickers);
+    const total = fromBoth ? source.mine.length + source.theirs.length : source.length;
+    if (!total) {
       toast('没有可导入的表情');
       return;
     }
-    const confirmed = await openConfirm({ title: '导入表情', text: '表情会加入现有表情库。', confirmText: '导入' });
+    const confirmed = await openConfirm({
+      title: '导入表情',
+      text: fromBoth ? '表情会合并到两个表情包。' : `表情会加入「${stickerSectionLabel(targetSection)}」。`,
+      confirmText: '导入',
+    });
     if (!confirmed) return;
-    const existing = new Set(state.stickers.map((sticker) => sticker.data));
-    let added = 0;
-    for (const sticker of stickers) {
-      if (existing.has(sticker.data)) continue;
-      existing.add(sticker.data);
-      state.stickers.push(sticker);
-      added += 1;
-    }
+    const added = fromBoth
+      ? mergeStickerList('mine', source.mine) + mergeStickerList('theirs', source.theirs)
+      : mergeStickerList(targetSection, source);
     persist();
     checkStickerStorage();
-    openStickerPanel();
+    openStickerPanel(clickedSection);
     toast(added ? `已导入 ${added} 个表情` : '没有新的表情');
   } });
 }
 
-function openStickerPanel() {
+function openStickerPanel(section = ui.stickerSection) {
+  const active = section === 'theirs' ? 'theirs' : 'mine';
+  ui.stickerSection = active;
   openSheet({
-    title: '表情',
+    title: '表情包',
     body: `
-      <div class="sticker-panel-actions">
-        <button class="mini-button" type="button" data-sticker-upload>上传</button>
-        <button class="mini-button" type="button" data-sticker-random>随机</button>
-        <button class="mini-button" type="button" data-sticker-export>导出</button>
-        <button class="mini-button" type="button" data-sticker-import>导入</button>
+      <div class="segmented sheet-tabs" data-sticker-tabs>
+        <button type="button" data-sticker-tab="mine" class="${active === 'mine' ? 'is-active' : ''}">我的表情包</button>
+        <button type="button" data-sticker-tab="theirs" class="${active === 'theirs' ? 'is-active' : ''}">对方的表情包</button>
       </div>
-      <div class="sticker-grid" data-sticker-grid>${stickerGridMarkup()}</div>`,
+      <div data-sticker-panel>${stickerLibraryMarkup(active)}</div>`,
     onMount(sheet) {
       sheet.addEventListener('click', (event) => {
-        if (event.target.closest('[data-sticker-upload]')) {
-          uploadStickerFiles(sheet);
+        const tab = event.target.closest('[data-sticker-tab]');
+        if (tab) {
+          const next = tab.dataset.stickerTab === 'theirs' ? 'theirs' : 'mine';
+          ui.stickerSection = next;
+          sheet.querySelectorAll('[data-sticker-tab]').forEach((button) => {
+            button.classList.toggle('is-active', button.dataset.stickerTab === next);
+          });
+          const panel = sheet.querySelector('[data-sticker-panel]');
+          if (panel) panel.innerHTML = stickerLibraryMarkup(next);
           return;
         }
-        if (event.target.closest('[data-sticker-export]')) {
-          exportStickersJson();
+        const upload = event.target.closest('[data-sticker-upload]');
+        if (upload) {
+          uploadStickerFiles(upload.dataset.stickerUpload, sheet);
           return;
         }
-        if (event.target.closest('[data-sticker-import]')) {
-          importStickersJson();
+        const exportButton = event.target.closest('[data-sticker-export]');
+        if (exportButton) {
+          exportStickersJson(exportButton.dataset.stickerExport);
           return;
         }
-        if (event.target.closest('[data-sticker-random]')) {
-          if (!state.stickers.length) {
+        const importButton = event.target.closest('[data-sticker-import]');
+        if (importButton) {
+          importStickersJson(importButton.dataset.stickerImport);
+          return;
+        }
+        const randomButton = event.target.closest('[data-sticker-random]');
+        if (randomButton) {
+          const target = randomButton.dataset.stickerRandom;
+          const pool = state.stickers[target] || [];
+          if (!pool.length) {
             toast('还没有表情');
             return;
           }
-          const sticker = state.stickers[randomInt(0, state.stickers.length - 1)];
+          const sticker = pool[randomInt(0, pool.length - 1)];
           closeModal();
           sendStickerMessage(sticker);
           return;
         }
         const deleteButton = event.target.closest('[data-sticker-delete]');
         if (deleteButton) {
-          deleteSticker(deleteButton.dataset.stickerDelete);
+          deleteSticker(deleteButton.dataset.stickerSection, deleteButton.dataset.stickerDelete);
           return;
         }
         const sendButton = event.target.closest('[data-sticker-send]');
         if (sendButton) {
-          const sticker = state.stickers.find((item) => item.id === sendButton.dataset.stickerSend);
+          const target = sendButton.dataset.stickerSection;
+          const sticker = (state.stickers[target] || []).find((item) => item.id === sendButton.dataset.stickerSend);
           if (!sticker) return;
           closeModal();
           sendStickerMessage(sticker);
+        }
+      });
+    },
+  });
+}
+
+/* Doodles */
+
+const DOODLE_SIZE = 640;
+const DOODLE_COLORS = [
+  { value: '#1b1b1a', label: '墨黑' },
+  { value: '#fbf9f5', label: '纸白' },
+  { value: '#9a958c', label: '灰' },
+  { value: '#d95b43', label: '朱砂' },
+  { value: '#7d9aa7', label: '雾蓝' },
+  { value: '#8b9a80', label: '苔绿' },
+];
+const DOODLE_WIDTHS = [10, 18, 30];
+
+function drawDoodleStrokes(context, strokes, scale = 1) {
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  for (const stroke of strokes) {
+    if (!stroke.points.length) continue;
+    context.strokeStyle = stroke.color;
+    context.fillStyle = stroke.color;
+    context.lineWidth = Math.max(1, stroke.width * scale);
+    if (stroke.points.length === 1) {
+      const point = stroke.points[0];
+      context.beginPath();
+      context.arc(point.x * scale, point.y * scale, Math.max(1, stroke.width * scale * 0.55), 0, Math.PI * 2);
+      context.fill();
+      continue;
+    }
+    context.beginPath();
+    context.moveTo(stroke.points[0].x * scale, stroke.points[0].y * scale);
+    for (let i = 1; i < stroke.points.length; i += 1) {
+      context.lineTo(stroke.points[i].x * scale, stroke.points[i].y * scale);
+    }
+    context.stroke();
+  }
+}
+
+function exportDoodleDataUrl(strokes) {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fbf9f5';
+  context.fillRect(0, 0, size, size);
+  drawDoodleStrokes(context, strokes, size / DOODLE_SIZE);
+  return canvas.toDataURL('image/jpeg', 0.7);
+}
+
+function generateRandomDoodleDataUrl() {
+  const strokes = [];
+  const colors = ['#1b1b1a', '#1b1b1a', '#1b1b1a', '#9a958c', '#d95b43', '#7d9aa7', '#8b9a80'];
+  const color = colors[randomInt(0, colors.length - 1)];
+  const accent = colors[randomInt(0, colors.length - 1)];
+  const kind = randomInt(0, 3);
+  const cx = randomInt(300, 340);
+  const cy = randomInt(300, 340);
+  const radius = randomInt(150, 195);
+  const width = randomInt(16, 22);
+  if (kind === 0) {
+    const circlePoints = [];
+    for (let i = 0; i <= 40; i += 1) {
+      const angle = (Math.PI * 2 * i) / 40;
+      const wobble = 1 + Math.sin(angle * 3) * 0.04;
+      circlePoints.push({ x: cx + Math.cos(angle) * radius * wobble, y: cy + Math.sin(angle) * radius * wobble });
+    }
+    strokes.push({ color, width, points: circlePoints });
+    strokes.push({ color, width: width * 1.25, points: [{ x: cx - 58, y: cy - 40 }] });
+    strokes.push({ color, width: width * 1.25, points: [{ x: cx + 58, y: cy - 40 }] });
+    const smile = [];
+    for (let i = 0; i <= 14; i += 1) {
+      const t = i / 14;
+      const angle = Math.PI * (0.12 + t * 0.76);
+      smile.push({ x: cx + Math.cos(angle) * radius * 0.55, y: cy + 28 + Math.sin(angle) * radius * 0.38 });
+    }
+    strokes.push({ color: accent, width, points: smile });
+  } else if (kind === 1) {
+    const points = [];
+    for (let i = 0; i <= 48; i += 1) {
+      const t = (Math.PI * 2 * i) / 48;
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+      points.push({ x: cx + x * (radius / 16), y: cy + y * (radius / 16) });
+    }
+    strokes.push({ color, width, points });
+  } else if (kind === 2) {
+    const points = [];
+    for (let i = 0; i <= 70; i += 1) {
+      const t = i / 70;
+      const angle = t * Math.PI * 5.2;
+      const r = radius * (0.08 + t * 0.95);
+      points.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+    }
+    strokes.push({ color, width, points });
+    strokes.push({ color: accent, width: width * 0.8, points: [{ x: cx + radius + 46, y: cy - radius + 22 }, { x: cx + radius + 58, y: cy - radius + 52 }] });
+  } else {
+    const points = [];
+    for (let i = 0; i <= 40; i += 1) {
+      const t = i / 40;
+      points.push({ x: 120 + t * 400, y: cy + Math.sin(t * Math.PI * 4) * 42 });
+    }
+    strokes.push({ color, width, points });
+    strokes.push({ color: accent, width: width * 0.9, points: [{ x: 200, y: cy - 110 }, { x: 440, y: cy - 110 }] });
+    strokes.push({ color: accent, width: width * 0.9, points: [{ x: 220, y: cy + 120 }, { x: 420, y: cy + 120 }] });
+  }
+  return exportDoodleDataUrl(strokes);
+}
+
+function openDoodleSheet() {
+  const palette = DOODLE_COLORS.map((item, index) => `<button class="doodle-color${index === 0 ? ' is-active' : ''}" type="button" data-doodle-color="${item.value}" style="--swatch:${item.value}" aria-label="${item.label}"></button>`).join('');
+  const sizes = DOODLE_WIDTHS.map((width, index) => `<button class="doodle-size${index === 1 ? ' is-active' : ''}" type="button" data-doodle-width="${width}" aria-label="笔触 ${index + 1}"><i style="width:${index * 4 + 5}px;height:${index * 4 + 5}px"></i></button>`).join('');
+  openSheet({
+    title: '涂鸦',
+    small: true,
+    body: `
+      <div class="doodle-board"><canvas class="doodle-canvas" width="${DOODLE_SIZE}" height="${DOODLE_SIZE}" data-doodle-canvas></canvas></div>
+      <div class="doodle-toolbar">
+        <div class="doodle-colors">${palette}</div>
+        <div class="doodle-sizes">${sizes}</div>
+      </div>
+      <div class="doodle-actions">
+        <button class="mini-button" type="button" data-doodle-undo>撤销</button>
+        <button class="mini-button" type="button" data-doodle-clear>清空</button>
+        <button class="button primary" type="button" data-doodle-send>发送</button>
+      </div>`,
+    onMount(sheet) {
+      const canvas = sheet.querySelector('[data-doodle-canvas]');
+      const context = canvas.getContext('2d');
+      const strokes = [];
+      let color = DOODLE_COLORS[0].value;
+      let width = DOODLE_WIDTHS[1];
+      let activePointer = null;
+      let currentStroke = null;
+      const redraw = () => {
+        context.fillStyle = '#fbf9f5';
+        context.fillRect(0, 0, DOODLE_SIZE, DOODLE_SIZE);
+        drawDoodleStrokes(context, strokes, 1);
+      };
+      redraw();
+      const pointFromEvent = (event) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = ((event.clientX - rect.left) / Math.max(1, rect.width)) * DOODLE_SIZE;
+        const y = ((event.clientY - rect.top) / Math.max(1, rect.height)) * DOODLE_SIZE;
+        return { x: Math.max(0, Math.min(DOODLE_SIZE, x)), y: Math.max(0, Math.min(DOODLE_SIZE, y)) };
+      };
+      canvas.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        if (activePointer !== null) return;
+        activePointer = event.pointerId;
+        if (canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(event.pointerId); } catch (error) { /* Ignore capture failures. */ }
+        }
+        currentStroke = { color, width, points: [pointFromEvent(event)] };
+        strokes.push(currentStroke);
+        redraw();
+      });
+      canvas.addEventListener('pointermove', (event) => {
+        if (event.pointerId !== activePointer || !currentStroke) return;
+        event.preventDefault();
+        currentStroke.points.push(pointFromEvent(event));
+        redraw();
+      });
+      const endStroke = (event) => {
+        if (event.pointerId !== activePointer) return;
+        activePointer = null;
+        currentStroke = null;
+      };
+      canvas.addEventListener('pointerup', endStroke);
+      canvas.addEventListener('pointercancel', endStroke);
+      sheet.addEventListener('click', (event) => {
+        const colorButton = event.target.closest('[data-doodle-color]');
+        if (colorButton) {
+          color = colorButton.dataset.doodleColor;
+          sheet.querySelectorAll('[data-doodle-color]').forEach((button) => button.classList.toggle('is-active', button === colorButton));
+          return;
+        }
+        const sizeButton = event.target.closest('[data-doodle-width]');
+        if (sizeButton) {
+          width = clampNumber(sizeButton.dataset.doodleWidth, 4, 48, 18);
+          sheet.querySelectorAll('[data-doodle-width]').forEach((button) => button.classList.toggle('is-active', button === sizeButton));
+          return;
+        }
+        if (event.target.closest('[data-doodle-undo]')) {
+          strokes.pop();
+          redraw();
+          return;
+        }
+        if (event.target.closest('[data-doodle-clear]')) {
+          strokes.length = 0;
+          redraw();
+          return;
+        }
+        if (event.target.closest('[data-doodle-send]')) {
+          if (!strokes.length) {
+            toast('先画点什么吧');
+            return;
+          }
+          const data = exportDoodleDataUrl(strokes);
+          closeModal();
+          sendDoodleMessage(data);
+        }
+      });
+    },
+  });
+}
+
+/* Image and nickname library */
+
+function imageSectionName(section) {
+  return section === 'theirs' ? '对方分区' : '我的分区';
+}
+
+function nicknamePoolLabel(section) {
+  return section === 'theirs' ? '对方的称呼池' : '我的称呼池';
+}
+
+function nicknameDisplayName(section) {
+  return section === 'theirs' ? state.profile.contactName : state.profile.myName;
+}
+
+function checkImageStorage() {
+  const total = [...state.images.mine, ...state.images.theirs].reduce((sum, image) => sum + image.data.length, 0);
+  if (total > 3.5 * 1024 * 1024) toast('图片占用较大，请留意存储空间');
+}
+
+function renderImages() {
+  if (!els.imageBody) return;
+  const section = ui.imageSection === 'theirs' ? 'theirs' : 'mine';
+  const isMine = section === 'mine';
+  const list = state.images[section];
+  const pool = state.nicknames[section];
+  const avatar = isMine ? state.profile.myAvatar : state.profile.contactAvatar;
+  const currentName = nicknameDisplayName(section);
+  const who = isMine ? '我' : '对方';
+  const tiles = list.length
+    ? list.map((image) => `
+        <div class="image-tile${avatar && image.data === avatar ? ' is-current' : ''}">
+          <button class="image-apply" type="button" data-image-apply="${image.id}" aria-label="使用这张图片">
+            <img src="${escapeHTML(image.data)}" alt="">
+          </button>
+          <button class="sticker-delete" type="button" data-image-delete="${image.id}" aria-label="删除图片">${ICONS.close}</button>
+        </div>`).join('')
+    : '<div class="sticker-empty">还没有图片，上传一张吧</div>';
+  const nicknameItems = pool.length
+    ? pool.map((name, index) => `
+        <div class="nickname-item${name === currentName ? ' is-current' : ''}">
+          <button class="nickname-main" type="button" data-nickname-apply="${index}">
+            <span class="nickname-text">${escapeHTML(name)}</span>
+            ${name === currentName ? '<span class="nickname-badge">当前</span>' : ''}
+          </button>
+          <button class="nickname-action" type="button" data-nickname-edit="${index}" aria-label="修改称呼">${ICONS.edit}</button>
+          <button class="nickname-action" type="button" data-nickname-delete="${index}" aria-label="删除称呼">${ICONS.close}</button>
+        </div>`).join('')
+    : '<div class="sticker-empty">还没有称呼</div>';
+  els.imageBody.innerHTML = `
+    <div class="segmented sheet-tabs image-tabs">
+      <button type="button" data-image-tab="mine" class="${isMine ? 'is-active' : ''}">我的分区</button>
+      <button type="button" data-image-tab="theirs" class="${!isMine ? 'is-active' : ''}">对方分区</button>
+    </div>
+    <section class="persona-card">
+      <div class="persona-head">
+        ${avatarHTML(avatar, currentName, isMine ? 'persona-avatar avatar-me' : 'persona-avatar')}
+        <div class="persona-info">
+          <span class="persona-kicker">${who}的头像</span>
+          <strong class="persona-name">${escapeHTML(currentName || who)}</strong>
+        </div>
+        <div class="persona-actions">
+          <button class="mini-button" type="button" data-image-upload>${ICONS.upload}<span>上传</span></button>
+          <button class="mini-button" type="button" data-image-random>随机更换</button>
+        </div>
+      </div>
+      <div class="image-grid">${tiles}</div>
+    </section>
+
+    <div class="section-head">
+      <span class="section-label">${nicknamePoolLabel(section)}</span>
+      <button class="text-button" type="button" data-nickname-batch>批量添加</button>
+    </div>
+    <div class="nickname-add-row">
+      <input class="wide-input" type="text" maxlength="30" placeholder="添加一个称呼" data-nickname-input>
+      <button class="mini-button" type="button" data-nickname-add>添加</button>
+    </div>
+    <div class="nickname-list">${nicknameItems}</div>`;
+}
+
+function uploadImageFiles(section) {
+  pickFile({ accept: 'image/*', multiple: true, onFiles: async (files) => {
+    let added = 0;
+    let tooLarge = 0;
+    for (const file of files) {
+      if (file.size > 8 * 1024 * 1024) {
+        tooLarge += 1;
+        toast(`「${file.name}」过大`);
+        continue;
+      }
+      try {
+        const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const data = await compressImage(file, { maxSize: 256, quality: 0.7, type });
+        state.images[section].push({ id: uid('img'), data, createdAt: Date.now() });
+        added += 1;
+      } catch (error) {
+        // Skip unreadable images.
+      }
+    }
+    if (added) {
+      persist();
+      checkImageStorage();
+      renderImages();
+      toast(`已上传 ${added} 张图片`);
+    } else if (!tooLarge) {
+      toast('图片无法读取');
+    }
+  } });
+}
+
+function setProfileAvatar(section, data) {
+  if (section === 'mine') state.profile.myAvatar = isImageData(data) ? data : null;
+  else state.profile.contactAvatar = isImageData(data) ? data : null;
+}
+
+function setProfileName(section, name) {
+  const clean = String(name || '').trim().slice(0, 30);
+  if (!clean) return;
+  if (section === 'mine') state.profile.myName = clean;
+  else state.profile.contactName = clean;
+}
+
+function randomizePersona(section) {
+  const list = state.images[section];
+  const pool = state.nicknames[section];
+  const currentName = nicknameDisplayName(section);
+  let changed = false;
+  if (list.length) {
+    const dataList = list.map((item) => item.data);
+    const currentAvatar = section === 'mine' ? state.profile.myAvatar : state.profile.contactAvatar;
+    const nextAvatar = dataList.length > 1 ? pickDifferentFrom(dataList, currentAvatar) : dataList[0];
+    if (nextAvatar && nextAvatar !== currentAvatar) {
+      setProfileAvatar(section, nextAvatar);
+      changed = true;
+    }
+  }
+  if (pool.length > 1) {
+    const next = pickDifferentFrom(pool, currentName);
+    if (next && next !== currentName) {
+      setProfileName(section, next);
+      changed = true;
+    }
+  }
+  if (!changed) {
+    toast('先添加图片或更多称呼');
+    return;
+  }
+  persist();
+  renderImages();
+  toast('已随机更换');
+}
+
+function addNicknames(section, rawText) {
+  const pool = state.nicknames[section];
+  const pieces = String(rawText || '').split(/[\n,，、;；]+/).map((item) => item.trim().slice(0, 30)).filter(Boolean);
+  let added = 0;
+  for (const text of pieces) {
+    if (pool.includes(text)) continue;
+    if (pool.length >= 60) break;
+    pool.push(text);
+    added += 1;
+  }
+  return added;
+}
+
+function addNicknameFromInput() {
+  const input = els.imageBody.querySelector('[data-nickname-input]');
+  if (!input) return;
+  const section = ui.imageSection === 'theirs' ? 'theirs' : 'mine';
+  const value = input.value.trim();
+  if (!value) {
+    toast('请输入称呼');
+    return;
+  }
+  const added = addNicknames(section, value);
+  if (!added) {
+    toast('这个称呼已经在池里了');
+    return;
+  }
+  persist();
+  renderImages();
+  toast('已添加');
+}
+
+function openNicknameBatchEditor(section) {
+  openSheet({
+    title: '批量添加称呼',
+    subtitle: nicknamePoolLabel(section),
+    body: `
+      <div class="form-field">
+        <label class="form-label">每行一个称呼</label>
+        <textarea class="form-textarea" data-nickname-batch-input placeholder="换行或逗号分隔"></textarea>
+      </div>
+      <div class="sheet-buttons">
+        <button class="button ghost" type="button" data-close-modal>取消</button>
+        <button class="button primary" type="button" data-nickname-batch-save>添加</button>
+      </div>`,
+    onMount(sheet) {
+      sheet.querySelector('[data-nickname-batch-save]').addEventListener('click', () => {
+        const value = sheet.querySelector('[data-nickname-batch-input]').value;
+        const added = addNicknames(section, value);
+        if (!added) {
+          toast('没有新的称呼');
+          return;
+        }
+        persist();
+        closeModal();
+        renderImages();
+        toast(`已添加 ${added} 个称呼`);
+      });
+    },
+  });
+}
+
+function exportImagesJson() {
+  const hasContent = state.images.mine.length || state.images.theirs.length || state.nicknames.mine.length || state.nicknames.theirs.length;
+  if (!hasContent) {
+    toast('形象库还是空的');
+    return;
+  }
+  const payload = {
+    app: 'yuyin-images',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    images: state.images,
+    nicknames: state.nicknames,
+    avatars: { myAvatar: state.profile.myAvatar, contactAvatar: state.profile.contactAvatar },
+    names: { myName: state.profile.myName, contactName: state.profile.contactName },
+  };
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-images-${dateStamp()}.json`, 'application/json');
+  toast('形象库已导出');
+}
+
+function importImagesJson() {
+  pickFile({ accept: '.json,application/json', onFiles: async (files) => {
+    let payload;
+    try {
+      payload = JSON.parse(await readFileAsText(files[0]));
+    } catch (error) {
+      toast('文件无法读取');
+      return;
+    }
+    const incoming = payload && payload.data ? payload.data : payload;
+    const imageSource = incoming && typeof incoming === 'object' && !Array.isArray(incoming) && incoming.images
+      ? incoming.images
+      : (incoming && typeof incoming === 'object' && !Array.isArray(incoming) && (Array.isArray(incoming.mine) || Array.isArray(incoming.theirs)) ? incoming : {});
+    const images = normalizeImageLibrary(imageSource);
+    const nicknames = normalizeNicknames(incoming && incoming.nicknames ? incoming.nicknames : null);
+    const totalIncoming = images.mine.length + images.theirs.length + nicknames.mine.length + nicknames.theirs.length;
+    if (!totalIncoming) {
+      toast('没有可导入的形象');
+      return;
+    }
+    const confirmed = await openConfirm({ title: '导入形象库', text: '图片与称呼会合并到现有分区。', confirmText: '导入' });
+    if (!confirmed) return;
+    let addedImages = 0;
+    let addedNames = 0;
+    for (const section of ['mine', 'theirs']) {
+      const existingImages = new Set(state.images[section].map((item) => item.data));
+      for (const image of images[section]) {
+        if (existingImages.has(image.data)) continue;
+        existingImages.add(image.data);
+        state.images[section].push({ ...image, id: uid('img') });
+        addedImages += 1;
+      }
+      addedNames += addNicknames(section, nicknames[section].join('\n'));
+    }
+    const avatarSource = incoming && incoming.avatars && typeof incoming.avatars === 'object' ? incoming.avatars : {};
+    if (isImageData(avatarSource.myAvatar)) setProfileAvatar('mine', avatarSource.myAvatar);
+    if (isImageData(avatarSource.contactAvatar)) setProfileAvatar('theirs', avatarSource.contactAvatar);
+    if (incoming && incoming.names && typeof incoming.names === 'object') {
+      if (typeof incoming.names.myName === 'string') setProfileName('mine', incoming.names.myName);
+      if (typeof incoming.names.contactName === 'string') setProfileName('theirs', incoming.names.contactName);
+    }
+    persist();
+    checkImageStorage();
+    renderImages();
+    toast(`已导入 ${addedImages} 张图片、${addedNames} 个称呼`);
+  } });
+}
+
+async function clearImageSection(section) {
+  const confirmed = await openConfirm({ title: `清空${imageSectionName(section)}`, text: '图片、称呼与当前头像都会被清除。', confirmText: '清空', danger: true });
+  if (!confirmed) return;
+  state.images[section] = [];
+  state.nicknames[section] = [];
+  setProfileAvatar(section, null);
+  persist();
+  renderImages();
+  toast('已清空');
+}
+
+function openImageMoreMenu() {
+  openActionSheet('形象库', [
+    { label: '导出 JSON', icon: 'download', run: exportImagesJson },
+    { label: '导入 JSON', icon: 'upload', run: importImagesJson },
+    { label: '清空我的分区', icon: 'trash', danger: true, run: () => clearImageSection('mine') },
+    { label: '清空对方分区', icon: 'trash', danger: true, run: () => clearImageSection('theirs') },
+  ]);
+}
+
+function bindImageInteractions() {
+  if (!els.imageBody) return;
+  els.imageAddBtn.addEventListener('click', () => uploadImageFiles(ui.imageSection === 'theirs' ? 'theirs' : 'mine'));
+  els.imageMoreBtn.addEventListener('click', openImageMoreMenu);
+  els.imageBody.addEventListener('click', async (event) => {
+    const tab = event.target.closest('[data-image-tab]');
+    if (tab) {
+      ui.imageSection = tab.dataset.imageTab === 'theirs' ? 'theirs' : 'mine';
+      renderImages();
+      return;
+    }
+    const section = ui.imageSection === 'theirs' ? 'theirs' : 'mine';
+    if (event.target.closest('[data-image-upload]')) {
+      uploadImageFiles(section);
+      return;
+    }
+    if (event.target.closest('[data-image-random]')) {
+      randomizePersona(section);
+      return;
+    }
+    const applyButton = event.target.closest('[data-image-apply]');
+    if (applyButton) {
+      const image = state.images[section].find((item) => item.id === applyButton.dataset.imageApply);
+      if (!image) return;
+      setProfileAvatar(section, image.data);
+      persist();
+      renderImages();
+      toast(section === 'mine' ? '已更换我的头像' : '已更换对方头像');
+      return;
+    }
+    const deleteImage = event.target.closest('[data-image-delete]');
+    if (deleteImage) {
+      const image = state.images[section].find((item) => item.id === deleteImage.dataset.imageDelete);
+      if (!image) return;
+      const confirmed = await openConfirm({ title: '删除图片', text: '这张图片将从形象库中移除。', confirmText: '删除', danger: true });
+      if (!confirmed) return;
+      state.images[section] = state.images[section].filter((item) => item.id !== image.id);
+      const avatar = section === 'mine' ? state.profile.myAvatar : state.profile.contactAvatar;
+      if (avatar === image.data) setProfileAvatar(section, null);
+      persist();
+      renderImages();
+      toast('已删除');
+      return;
+    }
+    if (event.target.closest('[data-nickname-add]')) {
+      addNicknameFromInput();
+      return;
+    }
+    if (event.target.closest('[data-nickname-batch]')) {
+      openNicknameBatchEditor(section);
+      return;
+    }
+    const applyName = event.target.closest('[data-nickname-apply]');
+    if (applyName) {
+      const name = state.nicknames[section][Number(applyName.dataset.nicknameApply)];
+      if (!name) return;
+      setProfileName(section, name);
+      persist();
+      renderImages();
+      toast('已更换称呼');
+      return;
+    }
+    const editName = event.target.closest('[data-nickname-edit]');
+    if (editName) {
+      const index = Number(editName.dataset.nicknameEdit);
+      const pool = state.nicknames[section];
+      const oldName = pool[index];
+      if (oldName === undefined) return;
+      const value = await openPrompt({ title: '修改称呼', label: nicknamePoolLabel(section), value: oldName, placeholder: '输入称呼', confirmText: '保存' });
+      if (value === null) return;
+      const text = String(value).slice(0, 30);
+      if (!text) {
+        toast('称呼不能为空');
+        return;
+      }
+      if (pool.some((name, i) => i !== index && name === text)) {
+        toast('这个称呼已经在池里了');
+        return;
+      }
+      pool[index] = text;
+      if (nicknameDisplayName(section) === oldName) setProfileName(section, text);
+      persist();
+      renderImages();
+      toast('已修改');
+      return;
+    }
+    const deleteName = event.target.closest('[data-nickname-delete]');
+    if (deleteName) {
+      const index = Number(deleteName.dataset.nicknameDelete);
+      const pool = state.nicknames[section];
+      const name = pool[index];
+      if (name === undefined) return;
+      const confirmed = await openConfirm({ title: '删除称呼', text: `「${name}」将从称呼池中移除。`, confirmText: '删除', danger: true });
+      if (!confirmed) return;
+      pool.splice(index, 1);
+      persist();
+      renderImages();
+      toast('已删除');
+    }
+  });
+  els.imageBody.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    if (!event.target.closest('[data-nickname-input]')) return;
+    event.preventDefault();
+    addNicknameFromInput();
+  });
+}
+
+/* Pat copy pool */
+
+function patCopyListMarkup() {
+  return state.patCopies.map((copy) => `
+    <div class="pat-copy-item">
+      <span class="pat-copy-text">${escapeHTML(copy.text)}</span>
+      <button class="nickname-action" type="button" data-pat-copy-edit="${copy.id}" aria-label="修改文案">${ICONS.edit}</button>
+      <button class="nickname-action" type="button" data-pat-copy-delete="${copy.id}" aria-label="删除文案">${ICONS.close}</button>
+    </div>`).join('');
+}
+
+function openPatCopyManager() {
+  openSheet({
+    title: '拍一拍文案',
+    body: `
+      <div class="pat-copy-list" data-pat-copy-list>${patCopyListMarkup()}</div>
+      <div class="nickname-add-row">
+        <input class="wide-input" type="text" maxlength="80" placeholder="{me} 拍了拍 {them}" data-pat-copy-input>
+        <button class="mini-button" type="button" data-pat-copy-add>添加</button>
+      </div>
+      <p class="pat-copy-tip">{me} 是拍的人，{them} 是被拍的人</p>`,
+    onMount(sheet) {
+      const refresh = () => {
+        const list = sheet.querySelector('[data-pat-copy-list]');
+        if (list) list.innerHTML = patCopyListMarkup();
+        if (ui.screen === 'settings') renderSettings();
+      };
+      const addCopy = () => {
+        const input = sheet.querySelector('[data-pat-copy-input]');
+        const text = input ? input.value.trim().slice(0, 80) : '';
+        if (!text) {
+          toast('请输入文案');
+          return;
+        }
+        if (state.patCopies.some((copy) => copy.text === text)) {
+          toast('这条文案已经存在');
+          return;
+        }
+        state.patCopies.push({ id: uid('pat'), text, createdAt: Date.now() });
+        persist();
+        if (input) input.value = '';
+        refresh();
+        toast('已添加');
+      };
+      sheet.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-pat-copy-add]')) {
+          addCopy();
+          return;
+        }
+        const editButton = event.target.closest('[data-pat-copy-edit]');
+        if (editButton) {
+          const copy = state.patCopies.find((item) => item.id === editButton.dataset.patCopyEdit);
+          if (!copy) return;
+          const value = await openPrompt({ title: '修改拍一拍文案', label: '文案', value: copy.text, placeholder: '{me} 拍了拍 {them}', confirmText: '保存' });
+          if (value === null) return;
+          const text = String(value).slice(0, 80);
+          if (!text) {
+            toast('文案不能为空');
+            openPatCopyManager();
+            return;
+          }
+          if (state.patCopies.some((item) => item.id !== copy.id && item.text === text)) {
+            toast('这条文案已经存在');
+            openPatCopyManager();
+            return;
+          }
+          copy.text = text;
+          persist();
+          if (ui.screen === 'settings') renderSettings();
+          openPatCopyManager();
+          toast('已修改');
+          return;
+        }
+        const deleteButton = event.target.closest('[data-pat-copy-delete]');
+        if (deleteButton) {
+          if (state.patCopies.length <= 1) {
+            toast('至少保留一条文案');
+            return;
+          }
+          const copy = state.patCopies.find((item) => item.id === deleteButton.dataset.patCopyDelete);
+          if (!copy) return;
+          const confirmed = await openConfirm({ title: '删除文案', text: `「${copy.text}」将被删除。`, confirmText: '删除', danger: true });
+          if (!confirmed) {
+            openPatCopyManager();
+            return;
+          }
+          state.patCopies = state.patCopies.filter((item) => item.id !== copy.id);
+          if (state.settings.patFixedCopyId === copy.id) state.settings.patFixedCopyId = state.patCopies[0].id;
+          persist();
+          if (ui.screen === 'settings') renderSettings();
+          openPatCopyManager();
+          toast('已删除');
+        }
+      });
+      sheet.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.closest('[data-pat-copy-input]')) {
+          event.preventDefault();
+          addCopy();
         }
       });
     },
@@ -3966,7 +5209,13 @@ function bindSurveyInteractions() {
 /* Records */
 
 function recordPreview(record) {
-  return [record.mine, record.theirs].map((item) => String(item || '').trim()).filter(Boolean).join(' / ');
+  const part = (mood, text) => [mood ? `[${mood}]` : '', String(text || '').trim()].filter(Boolean).join(' ');
+  return [part(record.myMood, record.mine), part(record.theirMood, record.theirs)].filter(Boolean).join(' / ');
+}
+
+function recordMoodChipsMarkup(side, selected) {
+  return state.moodOptions.map((mood) => `
+    <button class="mood-chip${mood === selected ? ' is-active' : ''}" type="button" data-mood-pick="${escapeHTML(mood)}" data-mood-side="${side}">${escapeHTML(mood)}</button>`).join('');
 }
 
 function renderRecords() {
@@ -3974,18 +5223,23 @@ function renderRecords() {
   if (state.settings.recordAutoEnabled) autoGenerateRecord(dateKey(Date.now()));
   const record = state.records.find((item) => item.date === ui.recordDate) || null;
   const history = [...state.records].sort((a, b) => b.date.localeCompare(a.date));
+  const myMood = record ? record.myMood || '' : '';
+  const theirMood = record ? record.theirMood || '' : '';
   els.recordBody.innerHTML = `
     <div class="record-date-row">
       <label>日期</label>
       <input class="record-date-input" type="date" value="${ui.recordDate}" data-record-date>
+      <button class="text-button" type="button" data-mood-manage>心情</button>
     </div>
     <div class="record-fields">
-      <div class="record-field">
+      <div class="record-field" data-mood-field="mine">
         <label>我</label>
+        <div class="mood-row" data-mood-row="mine">${recordMoodChipsMarkup('mine', myMood)}</div>
         <textarea data-record-field="mine" placeholder="写下今天……">${escapeHTML(record ? record.mine : '')}</textarea>
       </div>
-      <div class="record-field">
+      <div class="record-field" data-mood-field="theirs">
         <label>对方</label>
+        <div class="mood-row" data-mood-row="theirs">${recordMoodChipsMarkup('theirs', theirMood)}</div>
         <textarea data-record-field="theirs" placeholder="对方会写下什么？">${escapeHTML(record ? record.theirs : '')}</textarea>
       </div>
     </div>
@@ -3997,7 +5251,7 @@ function renderRecords() {
     ${history.length ? `<div class="record-history">${history.map((item) => `
       <div class="record-item">
         <button class="record-item-main" type="button" data-record-open="${item.date}">
-          <span class="record-item-date">${item.date}</span>
+          <span class="record-item-date">${item.date}${item.myMood || item.theirMood ? ` · ${escapeHTML([item.myMood, item.theirMood].filter(Boolean).join(' / '))}` : ''}</span>
           <span class="record-item-preview">${escapeHTML(recordPreview(item) || '空记录')}</span>
         </button>
         <button class="record-item-delete" type="button" data-record-delete="${item.date}" aria-label="删除记录">${ICONS.trash}</button>
@@ -4008,10 +5262,16 @@ function readRecordForm() {
   const dateInput = els.recordBody.querySelector('[data-record-date]');
   const mineInput = els.recordBody.querySelector('[data-record-field="mine"]');
   const theirsInput = els.recordBody.querySelector('[data-record-field="theirs"]');
+  const readMood = (side) => {
+    const chip = els.recordBody.querySelector(`[data-mood-row="${side}"] .mood-chip.is-active`);
+    return chip ? chip.dataset.moodPick || '' : '';
+  };
   return {
     date: normalizeDateValue(dateInput ? dateInput.value : '') || ui.recordDate || dateKey(Date.now()),
     mine: mineInput ? mineInput.value.trim() : '',
     theirs: theirsInput ? theirsInput.value.trim() : '',
+    myMood: readMood('mine'),
+    theirMood: readMood('theirs'),
   };
 }
 
@@ -4025,6 +5285,8 @@ function saveRecordFromForm({ silent = false } = {}) {
   if (record) {
     record.mine = form.mine;
     record.theirs = form.theirs;
+    record.myMood = form.myMood;
+    record.theirMood = form.theirMood;
     record.updatedAt = Date.now();
   } else {
     record = {
@@ -4032,6 +5294,8 @@ function saveRecordFromForm({ silent = false } = {}) {
       date: form.date,
       mine: form.mine,
       theirs: form.theirs,
+      myMood: form.myMood,
+      theirMood: form.theirMood,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -4044,6 +5308,85 @@ function saveRecordFromForm({ silent = false } = {}) {
     toast('已保存');
   }
   return record;
+}
+
+function openMoodManager() {
+  const bodyMarkup = () => {
+    const items = state.moodOptions.map((mood, index) => `
+      <div class="pat-copy-item">
+        <span class="pat-copy-text">${escapeHTML(mood)}</span>
+        <button class="nickname-action" type="button" data-mood-delete="${index}" aria-label="删除心情">${ICONS.close}</button>
+      </div>`).join('');
+    return `
+      <div class="pat-copy-list" data-mood-list>${items}</div>
+      <div class="nickname-add-row">
+        <input class="wide-input" type="text" maxlength="12" placeholder="添加心情，如 开心" data-mood-input>
+        <button class="mini-button" type="button" data-mood-add>添加</button>
+      </div>`;
+  };
+  openSheet({
+    title: '心情',
+    body: bodyMarkup(),
+    onMount(sheet) {
+      const rerenderList = () => {
+        const list = sheet.querySelector('[data-mood-list]');
+        if (!list) return;
+        list.innerHTML = state.moodOptions.map((mood, index) => `
+          <div class="pat-copy-item">
+            <span class="pat-copy-text">${escapeHTML(mood)}</span>
+            <button class="nickname-action" type="button" data-mood-delete="${index}" aria-label="删除心情">${ICONS.close}</button>
+          </div>`).join('');
+        if (ui.screen === 'records') renderRecords();
+      };
+      const addMood = () => {
+        const input = sheet.querySelector('[data-mood-input]');
+        const value = input ? input.value.trim().slice(0, 12) : '';
+        if (!value) {
+          toast('请输入心情');
+          return;
+        }
+        if (state.moodOptions.includes(value)) {
+          toast('这个心情已经存在');
+          return;
+        }
+        if (state.moodOptions.length >= 24) {
+          toast('心情数量已达上限');
+          return;
+        }
+        state.moodOptions.push(value);
+        persist();
+        if (input) input.value = '';
+        rerenderList();
+        toast('已添加');
+      };
+      sheet.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-mood-add]')) {
+          addMood();
+          return;
+        }
+        const deleteButton = event.target.closest('[data-mood-delete]');
+        if (deleteButton) {
+          const index = Number(deleteButton.dataset.moodDelete);
+          const mood = state.moodOptions[index];
+          if (mood === undefined) return;
+          if (state.moodOptions.length <= 1) {
+            toast('至少保留一个心情');
+            return;
+          }
+          state.moodOptions.splice(index, 1);
+          persist();
+          rerenderList();
+          toast('已删除');
+        }
+      });
+      sheet.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.closest('[data-mood-input]')) {
+          event.preventDefault();
+          addMood();
+        }
+      });
+    },
+  });
 }
 
 function autoGenerateRecord(date) {
@@ -4069,17 +5412,23 @@ function autoGenerateRecord(date) {
     text = pool[randomInt(0, pool.length - 1)];
   }
   if (!record) {
+    const theirMood = state.moodOptions.length ? state.moodOptions[randomInt(0, state.moodOptions.length - 1)] : '';
     record = {
       id: uid('record'),
       date,
       mine: '',
       theirs: text,
+      myMood: '',
+      theirMood,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
     state.records.push(record);
   } else {
     record.theirs = text;
+    if (!record.theirMood && state.moodOptions.length) {
+      record.theirMood = state.moodOptions[randomInt(0, state.moodOptions.length - 1)];
+    }
     record.updatedAt = Date.now();
   }
   persist();
@@ -4111,8 +5460,8 @@ function openRecordMessage(message) {
     body: `
       <p class="letter-detail-date">${escapeHTML(record.date || '')}</p>
       <div class="record-fields">
-        <div class="record-field"><label>我</label><p class="letter-detail-body">${escapeHTML(record.mine || '—')}</p></div>
-        <div class="record-field"><label>对方</label><p class="letter-detail-body">${escapeHTML(record.theirs || '—')}</p></div>
+        <div class="record-field"><label>我${record.myMood ? ` · ${escapeHTML(record.myMood)}` : ''}</label><p class="letter-detail-body">${escapeHTML(record.mine || '—')}</p></div>
+        <div class="record-field"><label>对方${record.theirMood ? ` · ${escapeHTML(record.theirMood)}` : ''}</label><p class="letter-detail-body">${escapeHTML(record.theirs || '—')}</p></div>
       </div>
       <div class="sheet-buttons"><button class="button ghost" type="button" data-close-modal>关闭</button></div>`,
   });
@@ -4120,7 +5469,11 @@ function openRecordMessage(message) {
 
 function exportRecordsTxt() {
   const records = [...state.records].sort((a, b) => a.date.localeCompare(b.date));
-  const content = records.map((record) => `【${record.date}】\n我：${record.mine}\n对方：${record.theirs}`).join('\n\n');
+  const content = records.map((record) => {
+    const mineMood = record.myMood ? `（心情：${record.myMood}）` : '';
+    const theirMood = record.theirMood ? `（心情：${record.theirMood}）` : '';
+    return `【${record.date}】\n我${mineMood}：${record.mine}\n对方${theirMood}：${record.theirs}`;
+  }).join('\n\n');
   downloadText(content, `yuyin-records-${dateStamp()}.txt`, 'text/plain;charset=utf-8');
   toast('记录已导出');
 }
@@ -4143,14 +5496,20 @@ function parseRecordsTxt(text) {
     if (!date) continue;
     let mine = '';
     let theirs = '';
+    let myMood = '';
+    let theirMood = '';
     let mode = '';
     for (const line of lines) {
-      if (/^我：/.test(line)) {
+      const mineMatch = line.match(/^我(?:（心情：(.*?)）)?：(.*)$/);
+      const theirsMatch = line.match(/^对方(?:（心情：(.*?)）)?：(.*)$/);
+      if (mineMatch) {
         mode = 'mine';
-        mine += line.replace(/^我：/, '');
-      } else if (/^对方：/.test(line)) {
+        myMood = mineMatch[1] || '';
+        mine += mineMatch[2];
+      } else if (theirsMatch) {
         mode = 'theirs';
-        theirs += line.replace(/^对方：/, '');
+        theirMood = theirsMatch[1] || '';
+        theirs += theirsMatch[2];
       } else if (mode === 'mine') {
         mine += `\n${line}`;
       } else if (mode === 'theirs') {
@@ -4163,6 +5522,8 @@ function parseRecordsTxt(text) {
         date,
         mine: mine.trim(),
         theirs: theirs.trim(),
+        myMood: myMood.trim().slice(0, 12),
+        theirMood: theirMood.trim().slice(0, 12),
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
@@ -4222,6 +5583,19 @@ function openRecordMoreMenu() {
 function bindRecordInteractions() {
   els.recordMoreBtn.addEventListener('click', openRecordMoreMenu);
   els.recordBody.addEventListener('click', async (event) => {
+    if (event.target.closest('[data-mood-manage]')) {
+      openMoodManager();
+      return;
+    }
+    const moodChip = event.target.closest('[data-mood-pick]');
+    if (moodChip) {
+      const side = moodChip.dataset.moodSide === 'theirs' ? 'theirs' : 'mine';
+      const wasActive = moodChip.classList.contains('is-active');
+      els.recordBody.querySelectorAll(`[data-mood-row="${side}"] .mood-chip`).forEach((chip) => {
+        chip.classList.toggle('is-active', chip === moodChip && !wasActive);
+      });
+      return;
+    }
     const save = event.target.closest('[data-record-save]');
     if (save) {
       saveRecordFromForm();
@@ -4571,6 +5945,7 @@ function createIncomingLetter({ title, body }) {
     draft: false,
   };
   state.letters.push(letter);
+  maybeAutoOpponentPersona();
   persist();
   notifyLetter(letter);
   if (ui.screen === 'letters') renderLetters();
@@ -5126,18 +6501,13 @@ function importAllData() {
 async function resetAllData() {
   const confirmed = await openConfirm({
     title: '重置所有数据',
-    text: '字卡、对话、表情、问卷、记录、信箱、设置、头像、背景与音效都会被清除。',
+    text: '字卡、对话、表情、问卷、记录、信箱、形象、称呼、心情、拍一拍文案、设置、头像、背景与音效都会被清除。',
     confirmText: '全部重置',
     danger: true,
   });
   if (!confirmed) return;
   state = createDefaultState();
   await saveNow();
-  try {
-    localStorage.removeItem(LS_KEY);
-  } catch (error) {
-    // Ignore storage cleanup failures.
-  }
   location.reload();
 }
 
@@ -5161,8 +6531,12 @@ function scheduleProactive(force = false) {
 
 function sendProactiveMessage() {
   const cards = pickReplyCards();
-  if (!cards.length) {
+  const finish = () => {
+    maybeProactivePat();
     scheduleProactive(true);
+  };
+  if (!cards.length) {
+    finish();
     return;
   }
   const quote = pickQuote();
@@ -5170,13 +6544,13 @@ function sendProactiveMessage() {
   if (state.settings.consecutiveEnabled) {
     const separator = ['，', '；', '、', '。', ' / ', ' · '][randomInt(0, 5)];
     addIncomingMessage(cards.map((card) => card.text).join(separator), quote);
-    scheduleProactive(true);
+    finish();
     return;
   }
   let index = 0;
   const next = () => {
     if (index >= cards.length) {
-      scheduleProactive(true);
+      finish();
       return;
     }
     addIncomingMessage(cards[index].text, index === 0 ? quote : null);
@@ -5184,7 +6558,7 @@ function sendProactiveMessage() {
     if (index < cards.length) {
       sequenceTimers.push(setTimeout(next, randomInt(480, 1100)));
     } else {
-      scheduleProactive(true);
+      finish();
     }
   };
   next();
@@ -5199,7 +6573,8 @@ function tickProactive() {
     return;
   }
   if (!activeCards().length) {
-    scheduleProactive(true);
+    state.runtime.nextProactiveAt = Date.now() + 60 * 1000;
+    persist();
     return;
   }
   sendProactiveMessage();
@@ -5230,6 +6605,7 @@ function applyAll() {
   if (ui.screen === 'surveys') renderSurveys();
   if (ui.screen === 'records') renderRecords();
   if (ui.screen === 'letters') renderLetters();
+  if (ui.screen === 'images') renderImages();
   if (ui.screen === 'profile') renderProfile();
   if (ui.screen === 'settings') renderSettings();
 }
@@ -5285,6 +6661,7 @@ async function init() {
   bindSurveyInteractions();
   bindRecordInteractions();
   bindLetterInteractions();
+  bindImageInteractions();
   startClock();
   scheduleProactive(false);
   scheduleLetterProactive(false);

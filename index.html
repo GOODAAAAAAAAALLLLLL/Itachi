@@ -108,6 +108,19 @@
             <span class="app-label">信箱</span>
           </button>
 
+          <button class="app" data-open="images" type="button">
+            <span class="app-tile tile-images">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <rect x="16" y="22" width="48" height="38" rx="7" fill="none" stroke="currentColor" stroke-width="2.1"/>
+                <circle cx="31" cy="36" r="4" fill="none" stroke="currentColor" stroke-width="1.9"/>
+                <path d="M23 54c4-7 10-8 17-3l4 3 6-6c3-3 7-2 9 1v3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="57" cy="23" r="6.5" fill="var(--images-accent)"/>
+                <path d="M57 20v6m-3-3h6" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="app-label">形象库</span>
+          </button>
+
           <button class="app" data-open="settings" type="button">
             <span class="app-tile tile-line">
               <svg viewBox="0 0 80 80" aria-hidden="true">
@@ -148,10 +161,10 @@
             <button class="emoji-button" id="stickerBtn" type="button" aria-label="表情包">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/><path d="M8.5 14.5c1 1.5 2.2 2.2 3.5 2.2s2.5-.7 3.5-2.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
             </button>
-            <textarea id="chatInput" rows="1" placeholder="说点什么" autocomplete="off" enterkeyhint="send"></textarea>
-            <button class="send-button" id="sendBtn" type="submit" aria-label="发送">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3.5-5.5L5 12Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            <button class="emoji-button" id="doodleBtn" type="button" aria-label="涂鸦">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18.5c2.5-5 4-7.5 5.5-7.5 2 0 1 5 3 5 1.5 0 2.6-3 3.5-6.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m17 5 2 2-8.5 8.5-3 .8.7-3L17 5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
             </button>
+            <textarea id="chatInput" rows="1" placeholder="说点什么" autocomplete="off" enterkeyhint="send"></textarea>
           </div>
           <button class="talk-button" id="talkBtn" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2-5 3.5 10 2.5-6 1.5 3H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -259,6 +272,24 @@
           </div>
         </header>
         <div class="app-body" id="letterBody"></div>
+      </section>
+
+      <section class="app-screen" id="screen-images" aria-label="形象库">
+        <header class="app-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h1 class="app-title">形象库</h1>
+          <div class="header-actions">
+            <button class="icon-button" id="imageAddBtn" type="button" aria-label="上传图片">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+            <button class="icon-button" id="imageMoreBtn" type="button" aria-label="更多">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="app-body" id="imageBody"></div>
       </section>
 
       <section class="app-screen" id="screen-profile" aria-label="人物">
