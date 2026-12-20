@@ -121,6 +121,19 @@
             <span class="app-label">形象库</span>
           </button>
 
+          <button class="app" data-open="games" type="button">
+            <span class="app-tile tile-games">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <rect x="16" y="27" width="27" height="36" rx="5" fill="none" stroke="currentColor" stroke-width="2.1" transform="rotate(-9 29 45)"/>
+                <rect x="34" y="21" width="29" height="39" rx="5" fill="none" stroke="currentColor" stroke-width="2.1"/>
+                <circle cx="49" cy="33" r="4.2" fill="var(--games-accent)"/>
+                <path d="M42 47h13M42 52h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M24 38.5 28.2 42l-4.2 3.5L19.8 42 24 38.5Z" fill="var(--games-accent)" opacity=".75"/>
+              </svg>
+            </span>
+            <span class="app-label">游戏</span>
+          </button>
+
           <button class="app" data-open="settings" type="button">
             <span class="app-tile tile-line">
               <svg viewBox="0 0 80 80" aria-hidden="true">
@@ -290,6 +303,21 @@
           </div>
         </header>
         <div class="app-body" id="imageBody"></div>
+      </section>
+
+      <section class="app-screen" id="screen-games" aria-label="游戏">
+        <header class="app-header">
+          <button class="icon-button" data-back type="button" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <h1 class="app-title">游戏</h1>
+          <div class="header-actions">
+            <button class="icon-button" id="gameMoreBtn" type="button" aria-label="更多">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="app-body" id="gameBody"></div>
       </section>
 
       <section class="app-screen" id="screen-profile" aria-label="人物">

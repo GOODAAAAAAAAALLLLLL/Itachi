@@ -41,6 +41,7 @@ const ICONS = {
   quote: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11c0-3 1.5-5 4-6M7 11h4v6H5v-6h2ZM17 11c0-3 1.5-5 4-6M17 11h4v6h-6v-6h2Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   music: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V7l9-2v10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="7" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16" cy="15" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
   move: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l1.5 2H20v9H4V7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m10 13 4 0m-2-2 2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4.5 2.3 4.7 5.2.8-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2L4.5 10l5.2-.8L12 4.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
 };
 
 const els = {
@@ -81,6 +82,8 @@ const els = {
   imageAddBtn: document.getElementById('imageAddBtn'),
   imageMoreBtn: document.getElementById('imageMoreBtn'),
   imageBody: document.getElementById('imageBody'),
+  gameBody: document.getElementById('gameBody'),
+  gameMoreBtn: document.getElementById('gameMoreBtn'),
   profileBody: document.getElementById('profileBody'),
   settingsBody: document.getElementById('settingsBody'),
   modalRoot: document.getElementById('modalRoot'),
@@ -103,6 +106,8 @@ const ui = {
   letterFilter: 'all',
   letterSearch: '',
   imageSection: 'mine',
+  gameTab: 'draw',
+  drawCategory: 'all',
 };
 
 let state = createDefaultState();
@@ -115,6 +120,9 @@ let modalCloseTimer = null;
 let replyPending = false;
 let replyTimer = null;
 let sequenceTimers = [];
+let ticTimer = null;
+let maidTimer = null;
+let unoTimer = null;
 let audioContext = null;
 let customFontLink = null;
 
@@ -210,6 +218,67 @@ function defaultMoodOptions() {
   return ['平静', '开心', '有点累', '想你', '放空', '晚安'];
 }
 
+function defaultWeatherOptions() {
+  return ['晴', '多云', '阴', '小雨', '大雨', '有风', '雪'];
+}
+
+function defaultRecordCards() {
+  const now = Date.now();
+  const moodId = uid('rcat');
+  const weatherId = uid('rcat');
+  const dailyId = uid('rcat');
+  return {
+    categories: [
+      { id: moodId, name: '心情', kind: 'mood', createdAt: now },
+      { id: weatherId, name: '天气', kind: 'weather', createdAt: now + 1 },
+      { id: dailyId, name: '日常', kind: 'daily', createdAt: now + 2 },
+    ],
+    items: [
+      ...defaultMoodOptions().map((text, index) => ({ id: uid('rc'), text, categoryId: moodId, blocked: false, createdAt: now + 10 + index })),
+      ...defaultWeatherOptions().map((text, index) => ({ id: uid('rc'), text, categoryId: weatherId, blocked: false, createdAt: now + 20 + index })),
+      ...['今天很安静，窗外的光落在桌角。', '路过一棵开花的树，想起你说过喜欢。', '有些累，但把想做的事做完了一点。', '晚上听了一会儿歌，心情慢慢平下来。', '今天没发生什么特别的事，只是有点想你。'].map((text, index) => ({ id: uid('rc'), text, categoryId: dailyId, blocked: false, createdAt: now + 30 + index })),
+    ],
+  };
+}
+
+function defaultRatingCopies() {
+  const now = Date.now();
+  return [
+    '很认真，也很动人。',
+    '看到的时候，心里软了一下。',
+    '这一份，值得好好收着。',
+    '很喜欢，想再看一遍。',
+    '像你，安静又真诚。',
+    '满分给你，也给我此刻的心情。',
+  ].map((text, index) => ({ id: uid('rate'), text, createdAt: now + index }));
+}
+
+function defaultDrawData() {
+  const now = Date.now();
+  const categoryId = uid('gcat');
+  return {
+    categories: [{ id: categoryId, name: '今日', blocked: false, createdAt: now }],
+    items: [
+      '好运正在靠近。',
+      '今天适合慢慢走一段路。',
+      '会收到一条想念的消息。',
+      '早一点睡，做一个轻的梦。',
+      '给自己买一束花。',
+      '去喝一杯热的东西。',
+    ].map((text, index) => ({ id: uid('draw'), text, image: null, categoryId, blocked: false, createdAt: now + index })),
+    history: [],
+  };
+}
+
+function defaultGamesState() {
+  return {
+    draws: defaultDrawData(),
+    ticTacToe: { board: Array(9).fill(null), turn: 'me', result: null, stats: { win: 0, lose: 0, draw: 0 } },
+    oldMaid: { player: [], ai: [], turn: 'me', result: null, stats: { win: 0, lose: 0 } },
+    uno: { deck: [], discard: [], player: [], ai: [], color: '', turn: 'me', result: null, stats: { win: 0, lose: 0 } },
+  };
+}
+
 function createDefaultState() {
   const now = Date.now();
   const dailyId = uid('cat');
@@ -249,6 +318,7 @@ function createDefaultState() {
       surveyDelayMax: 12,
       surveyAnswerChance: 85,
       surveyStrategy: 'random',
+      surveyTextSource: 'all',
       recordAutoEnabled: false,
       recordAutoSource: 'random',
       letterReplyEnabled: true,
@@ -271,6 +341,14 @@ function createDefaultState() {
       doodleChance: 22,
       imageAutoEnabled: false,
       imageAutoChance: 35,
+      imageAutoMinDays: 1,
+      imageAutoMaxDays: 3,
+      nicknameAutoEnabled: true,
+      nicknameAutoMinDays: 1,
+      nicknameAutoMaxDays: 3,
+      ratingDelayMin: 6,
+      ratingDelayMax: 18,
+      ratingContentSource: 'mix',
     },
     profile: {
       contactName: '林',
@@ -295,7 +373,11 @@ function createDefaultState() {
     images: { mine: [], theirs: [] },
     nicknames: { mine: [], theirs: [] },
     moodOptions: defaultMoodOptions(),
+    weatherOptions: defaultWeatherOptions(),
     patCopies,
+    ratingCopies: defaultRatingCopies(),
+    recordCards: defaultRecordCards(),
+    games: defaultGamesState(),
     questionnaires: defaultQuestionnaires(),
     questionnaireResults: [],
     records: [],
@@ -307,6 +389,9 @@ function createDefaultState() {
       nextLetterProactiveAt: null,
       lastLetterDailyKey: '',
       lastRecordAutoKey: '',
+      nextContactNameAt: null,
+      nextMyNameAt: null,
+      nextContactAvatarAt: null,
     },
   };
 }
@@ -429,6 +514,210 @@ function normalizePatCopies(raw) {
   return result.length ? result : defaultPatCopies();
 }
 
+function normalizeWeatherOptions(raw) {
+  const seen = new Set();
+  const result = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const text = String(item ?? '').trim().slice(0, 12);
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      result.push(text);
+      if (result.length >= 24) break;
+    }
+  }
+  return result.length ? result : defaultWeatherOptions();
+}
+
+function normalizeRatingCopies(raw) {
+  const seen = new Set();
+  const result = [];
+  if (Array.isArray(raw)) {
+    for (const [index, item] of raw.entries()) {
+      const source = item && typeof item === 'object' ? item : { text: item };
+      const text = typeof source.text === 'string' ? source.text.trim().slice(0, 160) : '';
+      if (!text) continue;
+      let id = typeof source.id === 'string' && source.id ? source.id : uid('rate');
+      if (seen.has(id)) id = uid('rate');
+      seen.add(id);
+      result.push({ id, text, createdAt: clampNumber(source.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index) });
+      if (result.length >= 100) break;
+    }
+  }
+  return result.length ? result : defaultRatingCopies();
+}
+
+function normalizeRecordCards(raw, fallback) {
+  const source = raw && typeof raw === 'object' ? raw : fallback;
+  const fallbackSource = fallback || defaultRecordCards();
+  const seenIds = new Set();
+  const categories = Array.isArray(source.categories)
+    ? source.categories
+        .filter((category) => category && typeof category === 'object')
+        .map((category, index) => {
+          let id = typeof category.id === 'string' && category.id ? category.id : uid('rcat');
+          if (seenIds.has(id)) id = uid('rcat');
+          seenIds.add(id);
+          const kind = ['mood', 'weather', 'daily'].includes(category.kind) ? category.kind : 'daily';
+          return {
+            id,
+            name: typeof category.name === 'string' && category.name.trim() ? category.name.trim().slice(0, 20) : `分类 ${index + 1}`,
+            kind,
+            createdAt: clampNumber(category.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+    : [];
+  const items = [];
+  const seenItemIds = new Set();
+  const usedCategories = new Set(categories.map((category) => category.id));
+  const sourceItems = Array.isArray(source.items) ? source.items : [];
+  sourceItems.forEach((item, index) => {
+    if (!item || typeof item !== 'object') return;
+    const text = typeof item.text === 'string' ? item.text.trim().slice(0, 240) : '';
+    if (!text) return;
+    let id = typeof item.id === 'string' && item.id ? item.id : uid('rc');
+    if (seenItemIds.has(id)) id = uid('rc');
+    seenItemIds.add(id);
+    let categoryId = typeof item.categoryId === 'string' && usedCategories.has(item.categoryId) ? item.categoryId : '';
+    if (!categoryId) return;
+    items.push({
+      id,
+      text,
+      categoryId,
+      blocked: pickBoolean(item.blocked, false),
+      createdAt: clampNumber(item.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+    });
+  });
+  for (const kind of ['mood', 'weather', 'daily']) {
+    if (categories.some((category) => category.kind === kind)) continue;
+    const template = fallbackSource.categories.find((category) => category.kind === kind) || defaultRecordCards().categories.find((category) => category.kind === kind);
+    const newCategory = { id: uid('rcat'), name: template.name, kind, createdAt: Date.now() };
+    categories.push(newCategory);
+    fallbackSource.items
+      .filter((item) => item.categoryId === template.id)
+      .forEach((item, index) => {
+        items.push({ id: uid('rc'), text: item.text, categoryId: newCategory.id, blocked: false, createdAt: Date.now() + index });
+      });
+  }
+  return { categories, items };
+}
+
+function normalizeDrawData(raw, fallback) {
+  const source = raw && typeof raw === 'object' ? raw : fallback;
+  const seenCats = new Set();
+  let categories = Array.isArray(source.categories)
+    ? source.categories
+        .filter((category) => category && typeof category === 'object')
+        .map((category, index) => {
+          let id = typeof category.id === 'string' && category.id ? category.id : uid('gcat');
+          if (seenCats.has(id)) id = uid('gcat');
+          seenCats.add(id);
+          return {
+            id,
+            name: typeof category.name === 'string' && category.name.trim() ? category.name.trim().slice(0, 16) : `分类 ${index + 1}`,
+            blocked: pickBoolean(category.blocked, false),
+            createdAt: clampNumber(category.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+    : [];
+  if (!categories.length) categories = [{ id: uid('gcat'), name: '未分组', blocked: false, createdAt: Date.now() }];
+  const catIds = new Set(categories.map((category) => category.id));
+  const seenItems = new Set();
+  const items = Array.isArray(source.items)
+    ? source.items
+        .filter((item) => item && typeof item === 'object')
+        .map((item, index) => {
+          const text = typeof item.text === 'string' ? item.text.trim().slice(0, 80) : '';
+          const image = isImageData(item.image) ? item.image : null;
+          if (!text && !image) return null;
+          let id = typeof item.id === 'string' && item.id ? item.id : uid('draw');
+          if (seenItems.has(id)) id = uid('draw');
+          seenItems.add(id);
+          return {
+            id,
+            text: text || '图片签',
+            image,
+            categoryId: catIds.has(item.categoryId) ? item.categoryId : categories[0].id,
+            blocked: pickBoolean(item.blocked, false),
+            createdAt: clampNumber(item.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
+          };
+        })
+        .filter(Boolean)
+        .slice(0, 500)
+    : [];
+  const history = Array.isArray(source.history)
+    ? source.history
+        .filter((entry) => entry && typeof entry === 'object' && (typeof entry.text === 'string' || isImageData(entry.image)))
+        .map((entry, index) => ({
+          id: typeof entry.id === 'string' && entry.id ? entry.id : uid('dh'),
+          itemId: typeof entry.itemId === 'string' ? entry.itemId : '',
+          text: typeof entry.text === 'string' ? entry.text.slice(0, 80) : '图片签',
+          image: isImageData(entry.image) ? entry.image : null,
+          categoryId: typeof entry.categoryId === 'string' ? entry.categoryId : '',
+          ts: clampNumber(entry.ts, 0, Number.MAX_SAFE_INTEGER, Date.now() - index),
+        }))
+        .slice(0, 200)
+    : [];
+  return { categories, items, history };
+}
+
+function normalizeGameCard(raw, allowedRanks) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' && raw.id ? raw.id : uid('gcard');
+  if (allowedRanks) {
+    if (!allowedRanks.includes(raw.rank)) return null;
+    return { id, rank: raw.rank };
+  }
+  const colors = ['red', 'yellow', 'green', 'blue', 'wild'];
+  const values = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse', 'draw2', 'wild', 'wild4'];
+  if (!colors.includes(raw.color) || !values.includes(raw.value)) return null;
+  return { id, color: raw.color, value: raw.value };
+}
+
+function normalizeGameStats(raw, keys) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const result = {};
+  for (const key of keys) result[key] = Math.round(clampNumber(source[key], 0, 999999, 0));
+  return result;
+}
+
+function normalizeGames(raw) {
+  const base = defaultGamesState();
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const draws = normalizeDrawData(source.draws, base.draws);
+  const ticSource = source.ticTacToe && typeof source.ticTacToe === 'object' ? source.ticTacToe : {};
+  const board = Array.isArray(ticSource.board) && ticSource.board.length === 9
+    ? ticSource.board.map((cell) => (cell === 'me' || cell === 'them' ? cell : null))
+    : Array(9).fill(null);
+  const ticResult = ['me', 'them', 'draw'].includes(ticSource.result) ? ticSource.result : null;
+  const ticTacToe = {
+    board,
+    turn: ticSource.turn === 'them' ? 'them' : 'me',
+    result: ticResult,
+    stats: normalizeGameStats(ticSource.stats, ['win', 'lose', 'draw']),
+  };
+  const maidSource = source.oldMaid && typeof source.oldMaid === 'object' ? source.oldMaid : {};
+  const maidRanks = ['1', '2', '3', '4', '5', '6', 'joker'];
+  const maidPlayer = Array.isArray(maidSource.player) ? maidSource.player.map((card) => normalizeGameCard(card, maidRanks)).filter(Boolean) : [];
+  const maidAi = Array.isArray(maidSource.ai) ? maidSource.ai.map((card) => normalizeGameCard(card, maidRanks)).filter(Boolean) : [];
+  const maidTurn = maidSource.turn === 'them' ? 'them' : 'me';
+  const maidResult = ['me', 'them'].includes(maidSource.result) ? maidSource.result : null;
+  const oldMaid = { player: maidPlayer, ai: maidAi, turn: maidTurn, result: maidResult, stats: normalizeGameStats(maidSource.stats, ['win', 'lose']) };
+  const unoSource = source.uno && typeof source.uno === 'object' ? source.uno : {};
+  const unoColors = ['red', 'yellow', 'green', 'blue', ''];
+  const uno = {
+    deck: Array.isArray(unoSource.deck) ? unoSource.deck.map((card) => normalizeGameCard(card)).filter(Boolean) : [],
+    discard: Array.isArray(unoSource.discard) ? unoSource.discard.map((card) => normalizeGameCard(card)).filter(Boolean) : [],
+    player: Array.isArray(unoSource.player) ? unoSource.player.map((card) => normalizeGameCard(card)).filter(Boolean) : [],
+    ai: Array.isArray(unoSource.ai) ? unoSource.ai.map((card) => normalizeGameCard(card)).filter(Boolean) : [],
+    color: unoColors.includes(unoSource.color) ? unoSource.color : '',
+    turn: unoSource.turn === 'them' ? 'them' : 'me',
+    result: ['me', 'them'].includes(unoSource.result) ? unoSource.result : null,
+    stats: normalizeGameStats(unoSource.stats, ['win', 'lose']),
+  };
+  return { draws, ticTacToe, oldMaid, uno };
+}
+
 function normalizeQuestionList(raw) {
   const seen = new Set();
   return Array.isArray(raw)
@@ -505,6 +794,30 @@ function normalizeSurveyMessage(raw, fallbackTs) {
   };
 }
 
+function normalizeRatingMessage(raw, fallbackTs) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const scale = Number(source.scale) === 10 ? 10 : 5;
+  const scoreNumber = Number(source.score);
+  const score = Number.isFinite(scoreNumber) && scoreNumber >= 1 && scoreNumber <= scale ? Math.round(scoreNumber) : null;
+  const targetSource = source.target && typeof source.target === 'object' ? source.target : {};
+  const targetType = ['text', 'sticker', 'doodle', 'record', 'survey', 'rating'].includes(targetSource.type) ? targetSource.type : 'text';
+  const targetText = typeof targetSource.text === 'string' ? targetSource.text.slice(0, 400) : '';
+  const targetData = isImageData(targetSource.data) ? targetSource.data : null;
+  return {
+    scale,
+    score,
+    comment: typeof source.comment === 'string' ? source.comment.trim().slice(0, 240) : '',
+    done: pickBoolean(source.done, score !== null),
+    dueAt: clampNumber(source.dueAt, 0, Number.MAX_SAFE_INTEGER, Number(fallbackTs) + 8000),
+    target: {
+      type: targetType,
+      text: targetText,
+      data: targetData,
+      side: targetSource.side === 'them' ? 'them' : 'me',
+    },
+  };
+}
+
 function normalizeQuestionnaires(raw) {
   const seen = new Set();
   return Array.isArray(raw)
@@ -568,6 +881,8 @@ function normalizeRecords(raw) {
         theirs,
         myMood: typeof record.myMood === 'string' ? record.myMood.trim().slice(0, 12) : '',
         theirMood: typeof record.theirMood === 'string' ? record.theirMood.trim().slice(0, 12) : '',
+        myWeather: typeof record.myWeather === 'string' ? record.myWeather.trim().slice(0, 12) : '',
+        theirWeather: typeof record.theirWeather === 'string' ? record.theirWeather.trim().slice(0, 12) : '',
         createdAt: clampNumber(record.createdAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
         updatedAt: clampNumber(record.updatedAt, 0, Number.MAX_SAFE_INTEGER, Date.now() + index),
       };
@@ -706,6 +1021,7 @@ function normalizeState(raw) {
   if (settings.surveyDelayMax < settings.surveyDelayMin) settings.surveyDelayMax = settings.surveyDelayMin;
   settings.surveyAnswerChance = clampNumber(settings.surveyAnswerChance, 0, 100, 85);
   settings.surveyStrategy = ['random', 'preset'].includes(settings.surveyStrategy) ? settings.surveyStrategy : 'random';
+  settings.surveyTextSource = typeof settings.surveyTextSource === 'string' && settings.surveyTextSource ? settings.surveyTextSource : 'all';
   settings.recordAutoEnabled = pickBoolean(settings.recordAutoEnabled, false);
   settings.recordAutoSource = ['random', 'cards'].includes(settings.recordAutoSource) ? settings.recordAutoSource : 'random';
   settings.letterReplyEnabled = pickBoolean(settings.letterReplyEnabled, true);
@@ -730,6 +1046,17 @@ function normalizeState(raw) {
   settings.doodleChance = clampNumber(settings.doodleChance, 0, 100, 22);
   settings.imageAutoEnabled = pickBoolean(settings.imageAutoEnabled, false);
   settings.imageAutoChance = clampNumber(settings.imageAutoChance, 0, 100, 35);
+  settings.imageAutoMinDays = clampNumber(settings.imageAutoMinDays, 1, 365, 1);
+  settings.imageAutoMaxDays = clampNumber(settings.imageAutoMaxDays, 1, 365, 3);
+  if (settings.imageAutoMaxDays < settings.imageAutoMinDays) settings.imageAutoMaxDays = settings.imageAutoMinDays;
+  settings.nicknameAutoEnabled = pickBoolean(settings.nicknameAutoEnabled, true);
+  settings.nicknameAutoMinDays = clampNumber(settings.nicknameAutoMinDays, 1, 365, 1);
+  settings.nicknameAutoMaxDays = clampNumber(settings.nicknameAutoMaxDays, 1, 365, 3);
+  if (settings.nicknameAutoMaxDays < settings.nicknameAutoMinDays) settings.nicknameAutoMaxDays = settings.nicknameAutoMinDays;
+  settings.ratingDelayMin = clampNumber(settings.ratingDelayMin, 0, 600, 6);
+  settings.ratingDelayMax = clampNumber(settings.ratingDelayMax, 0, 600, 18);
+  if (settings.ratingDelayMax < settings.ratingDelayMin) settings.ratingDelayMax = settings.ratingDelayMin;
+  settings.ratingContentSource = ['copies', 'cards', 'mix'].includes(settings.ratingContentSource) ? settings.ratingContentSource : 'mix';
 
   const profile = { ...base.profile, ...(raw.profile && typeof raw.profile === 'object' ? raw.profile : {}) };
   profile.contactName = typeof profile.contactName === 'string' ? profile.contactName.slice(0, 30) : '林';
@@ -781,7 +1108,11 @@ function normalizeState(raw) {
   const images = normalizeImageLibrary(raw.images);
   const nicknames = normalizeNicknames(raw.nicknames);
   const moodOptions = normalizeMoodOptions(raw.moodOptions);
+  const weatherOptions = normalizeWeatherOptions(raw.weatherOptions);
   const patCopies = normalizePatCopies(raw.patCopies);
+  const ratingCopies = normalizeRatingCopies(raw.ratingCopies);
+  const recordCards = normalizeRecordCards(raw.recordCards, defaultRecordCards());
+  const games = normalizeGames(raw.games);
   if (!patCopies.some((copy) => copy.id === settings.patFixedCopyId)) {
     settings.patFixedCopyId = patCopies[0].id;
   }
@@ -793,7 +1124,7 @@ function normalizeState(raw) {
           let id = typeof message.id === 'string' && message.id ? message.id : uid('msg');
           if (seenMessageIds.has(id)) id = uid('msg');
           seenMessageIds.add(id);
-          const type = ['text', 'sticker', 'doodle', 'survey', 'record', 'pat'].includes(message.type) ? message.type : 'text';
+          const type = ['text', 'sticker', 'doodle', 'survey', 'record', 'pat', 'rating'].includes(message.type) ? message.type : 'text';
           const text = typeof message.text === 'string' ? message.text : '';
           let quote = null;
           if (message.quote && typeof message.quote === 'object' && typeof message.quote.text === 'string') {
@@ -834,6 +1165,9 @@ function normalizeState(raw) {
             if (!survey) return null;
             return { ...base, survey };
           }
+          if (type === 'rating') {
+            return { ...base, rating: normalizeRatingMessage(message.rating, base.ts) };
+          }
           if (type === 'record') {
             const rawRecord = message.record && typeof message.record === 'object' ? message.record : {};
             const date = normalizeDateValue(rawRecord.date) || dateKey(base.ts);
@@ -845,6 +1179,8 @@ function normalizeState(raw) {
                 theirs: typeof rawRecord.theirs === 'string' ? rawRecord.theirs : '',
                 myMood: typeof rawRecord.myMood === 'string' ? rawRecord.myMood.trim().slice(0, 12) : '',
                 theirMood: typeof rawRecord.theirMood === 'string' ? rawRecord.theirMood.trim().slice(0, 12) : '',
+                myWeather: typeof rawRecord.myWeather === 'string' ? rawRecord.myWeather.trim().slice(0, 12) : '',
+                theirWeather: typeof rawRecord.theirWeather === 'string' ? rawRecord.theirWeather.trim().slice(0, 12) : '',
               },
             };
           }
@@ -875,6 +1211,9 @@ function normalizeState(raw) {
   runtime.nextLetterProactiveAt = Number.isFinite(Number(runtime.nextLetterProactiveAt)) ? Number(runtime.nextLetterProactiveAt) : null;
   runtime.lastLetterDailyKey = typeof runtime.lastLetterDailyKey === 'string' ? runtime.lastLetterDailyKey : '';
   runtime.lastRecordAutoKey = typeof runtime.lastRecordAutoKey === 'string' ? runtime.lastRecordAutoKey : '';
+  runtime.nextContactNameAt = Number.isFinite(Number(runtime.nextContactNameAt)) ? Number(runtime.nextContactNameAt) : null;
+  runtime.nextMyNameAt = Number.isFinite(Number(runtime.nextMyNameAt)) ? Number(runtime.nextMyNameAt) : null;
+  runtime.nextContactAvatarAt = Number.isFinite(Number(runtime.nextContactAvatarAt)) ? Number(runtime.nextContactAvatarAt) : null;
 
   const questionnaires = Array.isArray(raw.questionnaires) ? normalizeQuestionnaires(raw.questionnaires) : base.questionnaires;
   const questionnaireResults = normalizeSurveyResults(raw.questionnaireResults);
@@ -894,7 +1233,11 @@ function normalizeState(raw) {
     images,
     nicknames,
     moodOptions,
+    weatherOptions,
     patCopies,
+    ratingCopies,
+    recordCards,
+    games,
     questionnaires,
     questionnaireResults,
     records,
@@ -1130,8 +1473,9 @@ function avatarHTML(avatar, name, extraClass = '', attrs = '') {
 }
 
 function openScreen(name) {
-  if (!['chat', 'cards', 'surveys', 'records', 'letters', 'images', 'profile', 'settings'].includes(name)) return;
+  if (!['chat', 'cards', 'surveys', 'records', 'letters', 'images', 'games', 'profile', 'settings'].includes(name)) return;
   closeModal(true);
+  if (name === 'games') renderGames();
   if (name === 'chat') {
     markAllUserMessagesRead();
     renderChat({ forceScroll: true });
@@ -1456,6 +1800,7 @@ function messageQuoteText(message) {
   if (message.type === 'pat') return '[拍一拍]';
   if (message.type === 'survey') return `问卷：${message.survey ? message.survey.title : ''}`;
   if (message.type === 'record') return `记录：${message.record ? message.record.date : ''}`;
+  if (message.type === 'rating') return '打分邀请';
   return message.text || '';
 }
 
@@ -1484,10 +1829,26 @@ function messageBubbleContent(message) {
   if (message.type === 'record') {
     const record = message.record || {};
     const preview = [record.mine, record.theirs].map((item) => String(item || '').trim()).filter(Boolean).join(' / ');
-    const moodLine = [record.myMood, record.theirMood].filter(Boolean).join(' · ');
+    const moodLine = [record.myMood, record.theirMood, record.myWeather, record.theirWeather].filter(Boolean).join(' · ');
     return `${quote}<span class="record-card-date">${escapeHTML(record.date || '')}${moodLine ? ` · ${escapeHTML(moodLine)}` : ''}</span><strong class="record-card-title">今日记录</strong>${preview ? `<p class="record-card-copy">${escapeHTML(preview)}</p>` : ''}`;
   }
+  if (message.type === 'rating') {
+    const rating = message.rating || {};
+    const target = rating.target || {};
+    const preview = ratingTargetPreview(target);
+    const score = rating.done && rating.score ? `<span class="rating-score">${rating.score}<small>/${rating.scale || 5}</small></span>` : '<span class="rating-score pending">—</span>';
+    return `${quote}<div class="rating-kicker">打分 · ${rating.scale === 10 ? '1–10' : '1–5'}</div><p class="rating-target">${escapeHTML(preview)}</p>${score}${rating.comment ? `<p class="rating-comment">${escapeHTML(rating.comment)}</p>` : `<span class="rating-status">${rating.done ? '已打分' : '等待打分'}</span>`}`;
+  }
   return `${quote}${escapeHTML(message.text)}`;
+}
+
+function ratingTargetPreview(target) {
+  if (!target) return '这条内容';
+  if (target.type === 'sticker') return '[表情]';
+  if (target.type === 'doodle') return '[涂鸦]';
+  if (target.type === 'record') return target.text || '今日记录';
+  if (target.type === 'survey') return target.text || '问卷';
+  return String(target.text || '').slice(0, 80);
 }
 
 function messageMarkup(message, { showName = state.settings.showName } = {}) {
@@ -1504,7 +1865,7 @@ function messageMarkup(message, { showName = state.settings.showName } = {}) {
   const readLabel = state.settings.showRead && isMe && message.read
     ? `<span class="meta-read${readClass}">${escapeHTML(state.settings.readLabel || '已读')}</span>`
     : '';
-  const bubbleClass = message.type === 'sticker' ? ' sticker-bubble' : message.type === 'doodle' ? ' sticker-bubble doodle-bubble' : message.type === 'survey' ? ' survey-bubble' : message.type === 'record' ? ' record-bubble' : '';
+  const bubbleClass = message.type === 'sticker' ? ' sticker-bubble' : message.type === 'doodle' ? ' sticker-bubble doodle-bubble' : message.type === 'survey' ? ' survey-bubble' : message.type === 'record' ? ' record-bubble' : message.type === 'rating' ? ' rating-bubble' : '';
   const saveButton = isMe && message.type === 'text'
     ? `<button class="meta-action" type="button" data-meta-action="save" data-id="${message.id}" aria-label="存入字卡">${ICONS.card}</button>`
     : '';
@@ -1891,6 +2252,172 @@ function sendSurveyToChat(survey) {
   renderChat({ forceScroll: true });
 }
 
+/* Rating invitations */
+function ratingTargetFromMessage(message) {
+  if (message.type === 'sticker') return { type: 'sticker', text: '[表情]', data: message.data, side: message.side };
+  if (message.type === 'doodle') return { type: 'doodle', text: '[涂鸦]', data: message.data, side: message.side };
+  if (message.type === 'record') {
+    const record = message.record || {};
+    return { type: 'record', text: `记录：${record.date || ''}`, side: message.side };
+  }
+  if (message.type === 'survey') {
+    const survey = message.survey || {};
+    return { type: 'survey', text: `问卷：${survey.title || '问卷'}`, side: message.side };
+  }
+  return { type: 'text', text: message.text || '', side: message.side };
+}
+
+function ratingCommentPool() {
+  const source = state.settings.ratingContentSource;
+  const copies = state.ratingCopies.map((copy) => copy.text);
+  const cards = activeCards().map((card) => card.text);
+  let pool = [];
+  if (source === 'copies') pool = copies;
+  else if (source === 'cards') pool = cards;
+  else pool = Math.random() < 0.5 ? copies : cards;
+  if (!pool.length) pool = copies.length ? copies : cards.length ? cards : ['很认真，也很动人。'];
+  return pool;
+}
+
+function createRatingMessage(message, scale) {
+  const target = ratingTargetFromMessage(message);
+  const min = Math.max(0, Number(state.settings.ratingDelayMin) || 0);
+  const max = Math.max(min, Number(state.settings.ratingDelayMax) || min);
+  const now = Date.now();
+  const ratingMessage = {
+    id: uid('msg'),
+    side: 'me',
+    type: 'rating',
+    text: '',
+    ts: now,
+    read: false,
+    quote: null,
+    rating: {
+      scale,
+      score: null,
+      comment: '',
+      done: false,
+      dueAt: now + randomInt(min * 1000, max * 1000),
+      target,
+    },
+  };
+  state.messages.push(ratingMessage);
+  playMessageSound();
+  persist();
+  if (ui.screen !== 'chat') openScreen('chat');
+  renderChat({ forceScroll: true });
+  scheduleReadReceipt(ratingMessage.id);
+  toast('已邀请打分');
+  return ratingMessage;
+}
+
+function openRatingInvite(message) {
+  const body = `
+    <p class="rating-invite-target">${escapeHTML(ratingTargetPreview(ratingTargetFromMessage(message)))}</p>
+    <div class="form-field">
+      <label class="form-label">量表</label>
+      <div class="segmented" data-rating-scale>
+        <button type="button" data-scale="5" class="is-active">1–5</button>
+        <button type="button" data-scale="10">1–10</button>
+      </div>
+    </div>
+    <div class="sheet-buttons">
+      <button class="button ghost" type="button" data-close-modal>取消</button>
+      <button class="button primary" type="button" data-rating-send>发送邀请</button>
+    </div>`;
+  openSheet({
+    title: '邀请打分',
+    body,
+    onMount(sheet) {
+      let scale = 5;
+      sheet.addEventListener('click', (event) => {
+        const scaleButton = event.target.closest('[data-scale]');
+        if (scaleButton) {
+          scale = Number(scaleButton.dataset.scale) === 10 ? 10 : 5;
+          sheet.querySelectorAll('[data-scale]').forEach((button) => button.classList.toggle('is-active', button === scaleButton));
+          return;
+        }
+        if (event.target.closest('[data-rating-send]')) {
+          closeModal();
+          createRatingMessage(message, scale);
+        }
+      });
+    },
+  });
+}
+
+function inviteRatingForLastOwn() {
+  const message = [...state.messages].reverse().find((item) => item.side === 'me' && item.type !== 'pat' && item.type !== 'rating');
+  if (!message) {
+    toast('还没有可以打分的内容');
+    return;
+  }
+  openRatingInvite(message);
+}
+
+function tickRatings() {
+  const now = Date.now();
+  let changed = false;
+  for (const message of state.messages) {
+    if (message.type !== 'rating' || !message.rating || message.rating.done) continue;
+    if (Number(message.rating.dueAt) > now) continue;
+    const rating = message.rating;
+    const pool = ratingCommentPool();
+    rating.score = randomInt(1, rating.scale === 10 ? 10 : 5);
+    rating.comment = pool[randomInt(0, pool.length - 1)] || '';
+    rating.done = true;
+    changed = true;
+  }
+  if (changed) {
+    persist();
+    if (ui.screen === 'chat') renderChat({ forceScroll: true });
+    notifyIncoming('给你打了分');
+  }
+}
+
+function openRatingMessage(message) {
+  const rating = message.rating || {};
+  const scoreText = rating.done ? `${rating.score} / ${rating.scale === 10 ? 10 : 5}` : '等待打分';
+  openSheet({
+    title: '打分',
+    subtitle: ratingTargetPreview(rating.target),
+    body: `
+      <div class="rating-detail-score">${escapeHTML(scoreText)}</div>
+      ${rating.comment ? `<p class="rating-detail-comment">${escapeHTML(rating.comment)}</p>` : '<p class="rating-detail-comment">对方还没有打分。</p>'}
+      <div class="sheet-buttons">
+        ${rating.done ? '<button class="button ghost" type="button" data-rating-again>重新打分</button>' : ''}
+        <button class="button danger" type="button" data-rating-delete>删除</button>
+        <button class="button primary" type="button" data-close-modal>关闭</button>
+      </div>`,
+    onMount(sheet) {
+      sheet.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-rating-again]')) {
+          const min = Math.max(0, Number(state.settings.ratingDelayMin) || 0);
+          const max = Math.max(min, Number(state.settings.ratingDelayMax) || min);
+          rating.done = false;
+          rating.score = null;
+          rating.comment = '';
+          rating.dueAt = Date.now() + randomInt(min * 1000, max * 1000);
+          persist();
+          closeModal();
+          if (ui.screen === 'chat') renderChat({ forceScroll: true });
+          toast('等待重新打分');
+          return;
+        }
+        if (event.target.closest('[data-rating-delete]')) {
+          const confirmed = await openConfirm({ title: '删除打分', text: '这张打分卡片将被删除。', confirmText: '删除', danger: true });
+          if (!confirmed) return;
+          state.messages = state.messages.filter((item) => item.id !== message.id);
+          persist();
+          closeModal();
+          renderChat({ forceScroll: true });
+          toast('已删除');
+        }
+      });
+    },
+  });
+}
+
 function sendRecordToChat(record) {
   const message = {
     id: uid('msg'),
@@ -1906,6 +2433,8 @@ function sendRecordToChat(record) {
       theirs: record.theirs,
       myMood: record.myMood || '',
       theirMood: record.theirMood || '',
+      myWeather: record.myWeather || '',
+      theirWeather: record.theirWeather || '',
     },
   };
   state.messages.push(message);
@@ -1975,41 +2504,78 @@ function pickDifferentFrom(list, current) {
 }
 
 function maybeAutoOpponentPersona() {
-  if (!state.settings.imageAutoEnabled) return;
-  const chance = clampNumber(state.settings.imageAutoChance, 0, 100, 35);
+  tickPersonaRotation();
+}
+
+function personaInterval(minDays, maxDays) {
+  const min = Math.max(1, Number(minDays) || 1);
+  const max = Math.max(min, Number(maxDays) || min);
+  return randomInt(min * 24 * 60 * 60 * 1000, max * 24 * 60 * 60 * 1000);
+}
+
+function schedulePersona(force = false) {
+  const now = Date.now();
   let changed = false;
-  if (state.images.theirs.length && randomChance(chance)) {
-    const dataList = state.images.theirs.map((item) => item.data);
-    const nextAvatar = dataList.length > 1 ? pickDifferentFrom(dataList, state.profile.contactAvatar) : dataList[0];
-    if (nextAvatar && nextAvatar !== state.profile.contactAvatar) {
-      state.profile.contactAvatar = nextAvatar;
+  const scheduleOne = (key, enabled, hasPool, minDays, maxDays) => {
+    if (!enabled || !hasPool) {
+      if (state.runtime[key] !== null) {
+        state.runtime[key] = null;
+        changed = true;
+      }
+      return;
+    }
+    const current = state.runtime[key];
+    const overdue = current && current < now - 30 * 24 * 60 * 60 * 1000;
+    if (force || !current || overdue) {
+      state.runtime[key] = now + personaInterval(minDays, maxDays);
       changed = true;
     }
-  }
-  if (state.nicknames.theirs.length > 1 && randomChance(chance)) {
+  };
+  scheduleOne('nextContactNameAt', state.settings.nicknameAutoEnabled, state.nicknames.theirs.length > 1, state.settings.nicknameAutoMinDays, state.settings.nicknameAutoMaxDays);
+  scheduleOne('nextMyNameAt', state.settings.nicknameAutoEnabled, state.nicknames.mine.length > 1, state.settings.nicknameAutoMinDays, state.settings.nicknameAutoMaxDays);
+  scheduleOne('nextContactAvatarAt', state.settings.imageAutoEnabled, state.images.theirs.length > 1, state.settings.imageAutoMinDays, state.settings.imageAutoMaxDays);
+  if (changed) persist();
+}
+
+function tickPersonaRotation() {
+  const now = Date.now();
+  let changed = false;
+  const due = (key) => Number(state.runtime[key]) > 0 && Number(state.runtime[key]) <= now;
+  if (state.settings.nicknameAutoEnabled && state.nicknames.theirs.length > 1 && due('nextContactNameAt')) {
     const next = pickDifferentFrom(state.nicknames.theirs, state.profile.contactName);
     if (next && next !== state.profile.contactName) {
       state.profile.contactName = next;
       changed = true;
     }
+    state.runtime.nextContactNameAt = null;
   }
-  if (state.nicknames.mine.length > 1 && randomChance(chance)) {
+  if (state.settings.nicknameAutoEnabled && state.nicknames.mine.length > 1 && due('nextMyNameAt')) {
     const next = pickDifferentFrom(state.nicknames.mine, state.profile.myName);
     if (next && next !== state.profile.myName) {
       state.profile.myName = next;
       changed = true;
     }
+    state.runtime.nextMyNameAt = null;
   }
-  if (!changed) return;
-  persist();
-  if (ui.screen === 'chat') {
-    renderChat();
-    renderChatHeader();
+  if (state.settings.imageAutoEnabled && state.images.theirs.length > 1 && due('nextContactAvatarAt')) {
+    const dataList = state.images.theirs.map((item) => item.data);
+    const next = pickDifferentFrom(dataList, state.profile.contactAvatar);
+    if (next && next !== state.profile.contactAvatar) {
+      state.profile.contactAvatar = next;
+      changed = true;
+    }
+    state.runtime.nextContactAvatarAt = null;
   }
-  if (ui.screen === 'profile') renderProfile();
-  if (ui.screen === 'images') renderImages();
-  if (ui.screen === 'cards') renderCards();
-  if (ui.screen === 'letters') renderLetters();
+  if (changed) {
+    persist();
+    if (ui.screen === 'chat') {
+      renderChat();
+      renderChatHeader();
+    }
+    if (ui.screen === 'profile') renderProfile();
+    if (ui.screen === 'images') renderImages();
+  }
+  schedulePersona();
 }
 
 function finishReply() {
@@ -2057,6 +2623,12 @@ function openMessageActions(messageId) {
   if (message.side === 'me' && message.type === 'text') {
     actions.push({ label: '存入字卡', icon: 'card', run: () => openCardFromMessage(message) });
   }
+  if (['text', 'sticker', 'doodle', 'record', 'survey'].includes(message.type)) {
+    actions.push({ label: '邀请打分', icon: 'star', run: () => openRatingInvite(message) });
+  }
+  if (message.type === 'rating') {
+    actions.push({ label: '查看打分', icon: 'star', run: () => openRatingMessage(message) });
+  }
   actions.push({ label: '删除这条', icon: 'trash', danger: true, run: () => deleteMessage(message.id) });
   openActionSheet('消息', actions);
 }
@@ -2080,6 +2652,7 @@ async function clearChat() {
 function openChatMenu() {
   openActionSheet('对话', [
     { label: '聊天资料', icon: 'user', run: () => openScreen('profile') },
+    { label: '邀请打分', icon: 'star', run: inviteRatingForLastOwn },
     { label: '设置', icon: 'settings', run: () => openScreen('settings') },
     { label: '清空对话', icon: 'trash', danger: true, run: clearChat },
   ]);
@@ -2126,6 +2699,10 @@ function handleChatClick(event) {
   }
   if (message.type === 'record') {
     openRecordMessage(message);
+    return;
+  }
+  if (message.type === 'rating') {
+    openRatingMessage(message);
     return;
   }
   if (message.type === 'sticker' || message.type === 'doodle' || message.type === 'pat') return;
@@ -2930,6 +3507,9 @@ async function setSettingToggle(key) {
   if (key === 'showTime' || key === 'showRead') {
     if (ui.screen === 'chat') renderChat();
   }
+  if (key === 'imageAutoEnabled' || key === 'nicknameAutoEnabled') {
+    schedulePersona(true);
+  }
 }
 
 function setTheme(theme) {
@@ -3190,17 +3770,30 @@ function renderSettings() {
     </section>
 
     <section class="settings-section">
-      <h2 class="settings-title">形象库</h2>
+      <h2 class="settings-title">形象与称呼</h2>
       <div class="settings-card">
         <div class="setting-stack">
           <div class="setting-stack-head"><label>对方自动更换形象</label>${switchMarkup('imageAutoEnabled', '对方自动更换形象')}</div>
-          <div class="dual-range">
-            <input class="range" type="range" min="0" max="100" value="${settings.imageAutoChance}" data-field="imageAutoChance" style="--range-progress:${rangeProgress(settings.imageAutoChance, 0, 100)}">
-            <output data-output="imageAutoChance">${Math.round(settings.imageAutoChance)}%</output>
+          <div class="inline-range">
+            <span>每</span>
+            <input class="number-input" type="number" min="1" max="365" value="${settings.imageAutoMinDays}" data-field="imageAutoMinDays">
+            <span>—</span>
+            <input class="number-input" type="number" min="1" max="365" value="${settings.imageAutoMaxDays}" data-field="imageAutoMaxDays">
+            <span>天</span>
+          </div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>自动更换称呼</label>${switchMarkup('nicknameAutoEnabled', '自动更换称呼')}</div>
+          <div class="inline-range">
+            <span>每</span>
+            <input class="number-input" type="number" min="1" max="365" value="${settings.nicknameAutoMinDays}" data-field="nicknameAutoMinDays">
+            <span>—</span>
+            <input class="number-input" type="number" min="1" max="365" value="${settings.nicknameAutoMaxDays}" data-field="nicknameAutoMaxDays">
+            <span>天</span>
           </div>
         </div>
         <div class="setting-row">
-          <span class="setting-label">形象与称呼</span>
+          <span class="setting-label">形象库与昵称</span>
           <button class="mini-button" type="button" data-action="open-images">打开</button>
         </div>
       </div>
@@ -3229,6 +3822,13 @@ function renderSettings() {
             <button type="button" data-survey-strategy="preset" class="${settings.surveyStrategy === 'preset' ? 'is-active' : ''}">预设</button>
           </div>
         </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>文字答案来源</label></div>
+          <select class="quiet-select wide-select" data-field="surveyTextSource" aria-label="文字答案来源">
+            <option value="all"${settings.surveyTextSource === 'all' ? ' selected' : ''}>全部字卡</option>
+            ${state.cards.categories.map((category) => `<option value="${category.id}"${settings.surveyTextSource === category.id ? ' selected' : ''}${category.blocked ? ' disabled' : ''}>${escapeHTML(category.name)}${category.blocked ? '（已屏蔽）' : ''}</option>`).join('')}
+          </select>
+        </div>
       </div>
     </section>
 
@@ -3241,6 +3841,47 @@ function renderSettings() {
             <button type="button" data-record-source="random" class="${settings.recordAutoSource === 'random' ? 'is-active' : ''}">随机文字</button>
             <button type="button" data-record-source="cards" class="${settings.recordAutoSource === 'cards' ? 'is-active' : ''}">字卡提取</button>
           </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">心情、天气与字卡</span>
+          <button class="mini-button" type="button" data-action="manage-record-cards">打开</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">游戏</h2>
+      <div class="settings-card">
+        <div class="setting-row">
+          <span class="setting-label">抽签签项</span>
+          <button class="mini-button" type="button" data-action="manage-draws">管理</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="settings-title">打分</h2>
+      <div class="settings-card">
+        <div class="setting-row">
+          <span class="setting-label">打分延迟</span>
+          <div class="inline-range">
+            <input class="number-input" type="number" min="0" max="600" value="${settings.ratingDelayMin}" data-field="ratingDelayMin">
+            <span>—</span>
+            <input class="number-input" type="number" min="0" max="600" value="${settings.ratingDelayMax}" data-field="ratingDelayMax">
+            <span>秒</span>
+          </div>
+        </div>
+        <div class="setting-stack">
+          <div class="setting-stack-head"><label>评语来源</label></div>
+          <div class="segmented">
+            <button type="button" data-rating-source="copies" class="${settings.ratingContentSource === 'copies' ? 'is-active' : ''}">文案库</button>
+            <button type="button" data-rating-source="cards" class="${settings.ratingContentSource === 'cards' ? 'is-active' : ''}">字卡</button>
+            <button type="button" data-rating-source="mix" class="${settings.ratingContentSource === 'mix' ? 'is-active' : ''}">混合</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">打分评语</span>
+          <button class="mini-button" type="button" data-action="manage-rating-copies">管理</button>
         </div>
       </div>
     </section>
@@ -3484,6 +4125,54 @@ function handleSettingInput(input, commit = false) {
     persist();
     return;
   }
+  if (key === 'imageAutoMinDays' || key === 'imageAutoMaxDays') {
+    if (!commit) return;
+    let value = Math.round(clampNumber(input.value, 1, 365, state.settings[key]));
+    if (key === 'imageAutoMinDays' && value > state.settings.imageAutoMaxDays) state.settings.imageAutoMaxDays = value;
+    if (key === 'imageAutoMaxDays' && value < state.settings.imageAutoMinDays) state.settings.imageAutoMinDays = value;
+    state.settings[key] = value;
+    const minInput = els.settingsBody.querySelector('[data-field="imageAutoMinDays"]');
+    const maxInput = els.settingsBody.querySelector('[data-field="imageAutoMaxDays"]');
+    if (minInput) minInput.value = Math.round(state.settings.imageAutoMinDays);
+    if (maxInput) maxInput.value = Math.round(state.settings.imageAutoMaxDays);
+    persist();
+    schedulePersona(true);
+    return;
+  }
+  if (key === 'nicknameAutoMinDays' || key === 'nicknameAutoMaxDays') {
+    if (!commit) return;
+    let value = Math.round(clampNumber(input.value, 1, 365, state.settings[key]));
+    if (key === 'nicknameAutoMinDays' && value > state.settings.nicknameAutoMaxDays) state.settings.nicknameAutoMaxDays = value;
+    if (key === 'nicknameAutoMaxDays' && value < state.settings.nicknameAutoMinDays) state.settings.nicknameAutoMinDays = value;
+    state.settings[key] = value;
+    const minInput = els.settingsBody.querySelector('[data-field="nicknameAutoMinDays"]');
+    const maxInput = els.settingsBody.querySelector('[data-field="nicknameAutoMaxDays"]');
+    if (minInput) minInput.value = Math.round(state.settings.nicknameAutoMinDays);
+    if (maxInput) maxInput.value = Math.round(state.settings.nicknameAutoMaxDays);
+    persist();
+    schedulePersona(true);
+    return;
+  }
+  if (key === 'ratingDelayMin' || key === 'ratingDelayMax') {
+    if (!commit) return;
+    let value = clampNumber(input.value, 0, 600, state.settings[key]);
+    if (key === 'ratingDelayMin' && value > state.settings.ratingDelayMax) state.settings.ratingDelayMax = value;
+    if (key === 'ratingDelayMax' && value < state.settings.ratingDelayMin) state.settings.ratingDelayMin = value;
+    state.settings[key] = Math.round(value);
+    const minInput = els.settingsBody.querySelector('[data-field="ratingDelayMin"]');
+    const maxInput = els.settingsBody.querySelector('[data-field="ratingDelayMax"]');
+    if (minInput) minInput.value = Math.round(state.settings.ratingDelayMin);
+    if (maxInput) maxInput.value = Math.round(state.settings.ratingDelayMax);
+    persist();
+    return;
+  }
+  if (key === 'surveyTextSource') {
+    if (!commit) return;
+    const value = input.value;
+    state.settings.surveyTextSource = value === 'all' || state.cards.categories.some((category) => category.id === value) ? value : 'all';
+    persist();
+    return;
+  }
 }
 
 function uploadBackground() {
@@ -3609,6 +4298,13 @@ function bindSettingsInteractions() {
       renderSettings();
       return;
     }
+    const ratingSource = event.target.closest('[data-rating-source]');
+    if (ratingSource) {
+      state.settings.ratingContentSource = ['copies', 'cards', 'mix'].includes(ratingSource.dataset.ratingSource) ? ratingSource.dataset.ratingSource : 'mix';
+      persist();
+      renderSettings();
+      return;
+    }
     const action = event.target.closest('[data-action]');
     if (action) {
       const name = action.dataset.action;
@@ -3624,6 +4320,9 @@ function bindSettingsInteractions() {
       if (name === 'import-cards') importCardsTxt();
       if (name === 'manage-stickers') openStickerPanel();
       if (name === 'manage-pat-copies') openPatCopyManager();
+      if (name === 'manage-rating-copies') openRatingCopyManager();
+      if (name === 'manage-record-cards') openRecordLibraryManager();
+      if (name === 'manage-draws') openDrawManager();
       if (name === 'open-images') openScreen('images');
       if (name === 'manage-letter-templates') openLetterTemplateLibrary();
       if (name === 'reset-all') resetAllData();
@@ -3702,6 +4401,12 @@ function uploadStickerFiles(section, sheet) {
         if (isGif) {
           data = await readFileAsDataURL(file);
           if (!isImageData(data)) continue;
+          const gifImage = await loadImage(data);
+          if (Math.max(gifImage.naturalWidth, gifImage.naturalHeight) > 200) {
+            tooLarge += 1;
+            toast(`「${file.name}」尺寸过大，GIF 最长边不能超过 200px`);
+            continue;
+          }
         } else {
           const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
           data = await compressImage(file, { maxSize: 256, quality: 0.7, type });
@@ -4596,6 +5301,117 @@ function openPatCopyManager() {
   });
 }
 
+/* Rating copy pool */
+
+function ratingCopyListMarkup() {
+  return state.ratingCopies.map((copy) => `
+    <div class="pat-copy-item">
+      <span class="pat-copy-text">${escapeHTML(copy.text)}</span>
+      <div class="record-lib-actions">
+        <button class="nickname-action" type="button" data-rating-copy-edit="${copy.id}" aria-label="编辑评语">${ICONS.edit}</button>
+        <button class="nickname-action" type="button" data-rating-copy-delete="${copy.id}" aria-label="删除评语">${ICONS.close}</button>
+      </div>
+    </div>`).join('');
+}
+
+function openRatingCopyManager() {
+  openSheet({
+    title: '打分评语',
+    body: `
+      <div class="pat-copy-list" data-rating-copy-list>${ratingCopyListMarkup()}</div>
+      <div class="nickname-add-row">
+        <input class="wide-input" type="text" maxlength="160" placeholder="添加一条评语" data-rating-copy-input>
+        <button class="mini-button" type="button" data-rating-copy-add>添加</button>
+      </div>`,
+    onMount(sheet) {
+      const refresh = () => {
+        const list = sheet.querySelector('[data-rating-copy-list]');
+        if (list) list.innerHTML = ratingCopyListMarkup();
+        if (ui.screen === 'settings') renderSettings();
+      };
+      const addCopy = () => {
+        const input = sheet.querySelector('[data-rating-copy-input]');
+        const text = input ? input.value.trim().slice(0, 160) : '';
+        if (!text) {
+          toast('请输入评语');
+          return;
+        }
+        if (state.ratingCopies.some((copy) => copy.text === text)) {
+          toast('这条评语已经存在');
+          return;
+        }
+        if (state.ratingCopies.length >= 100) {
+          toast('评语数量已达上限');
+          return;
+        }
+        state.ratingCopies.push({ id: uid('rate'), text, createdAt: Date.now() });
+        persist();
+        if (input) input.value = '';
+        refresh();
+        toast('已添加');
+      };
+      sheet.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-rating-copy-add]')) {
+          addCopy();
+          return;
+        }
+        const editButton = event.target.closest('[data-rating-copy-edit]');
+        if (editButton) {
+          const copy = state.ratingCopies.find((item) => item.id === editButton.dataset.ratingCopyEdit);
+          if (!copy) return;
+          const value = await openPrompt({ title: '修改评语', label: '评语', value: copy.text, confirmText: '保存' });
+          if (value === null) {
+            openRatingCopyManager();
+            return;
+          }
+          const text = String(value).trim().slice(0, 160);
+          if (!text) {
+            toast('评语不能为空');
+            openRatingCopyManager();
+            return;
+          }
+          if (state.ratingCopies.some((item) => item.id !== copy.id && item.text === text)) {
+            toast('这条评语已经存在');
+            openRatingCopyManager();
+            return;
+          }
+          copy.text = text;
+          persist();
+          if (ui.screen === 'settings') renderSettings();
+          openRatingCopyManager();
+          toast('已修改');
+          return;
+        }
+        const deleteButton = event.target.closest('[data-rating-copy-delete]');
+        if (deleteButton) {
+          if (state.ratingCopies.length <= 1) {
+            toast('至少保留一条评语');
+            return;
+          }
+          const copy = state.ratingCopies.find((item) => item.id === deleteButton.dataset.ratingCopyDelete);
+          if (!copy) return;
+          const confirmed = await openConfirm({ title: '删除评语', text: `「${copy.text}」将被删除。`, confirmText: '删除', danger: true });
+          if (!confirmed) {
+            openRatingCopyManager();
+            return;
+          }
+          state.ratingCopies = state.ratingCopies.filter((item) => item.id !== copy.id);
+          persist();
+          if (ui.screen === 'settings') renderSettings();
+          openRatingCopyManager();
+          toast('已删除');
+        }
+      });
+      sheet.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.closest('[data-rating-copy-input]')) {
+          event.preventDefault();
+          addCopy();
+        }
+      });
+    },
+  });
+}
+
 /* Surveys */
 
 function surveyItemMarkup(survey) {
@@ -5011,13 +5827,17 @@ function generateSurveyAnswers(questions) {
   const answers = {};
   const strategy = state.settings.surveyStrategy;
   const cards = activeCards();
+  const textSource = state.settings.surveyTextSource || 'all';
+  const sourceCards = textSource === 'all'
+    ? cards
+    : cards.filter((card) => card.categoryId === textSource && getCategory(card.categoryId) && !getCategory(card.categoryId).blocked);
   const textPool = ['都挺好的。', '今天很平静。', '想起你的时候会笑。', '有些累，但还好。'];
   for (const question of questions) {
     if (question.type === 'text') {
       if (strategy === 'preset') {
         answers[question.id] = textPool[randomInt(0, textPool.length - 1)];
-      } else if (cards.length && randomChance(55)) {
-        answers[question.id] = cards[randomInt(0, cards.length - 1)].text;
+      } else if (sourceCards.length && randomChance(70)) {
+        answers[question.id] = sourceCards[randomInt(0, sourceCards.length - 1)].text;
       } else {
         answers[question.id] = textPool[randomInt(0, textPool.length - 1)];
       }
@@ -5208,14 +6028,26 @@ function bindSurveyInteractions() {
 
 /* Records */
 
+function recordMetaLabel(mood, weather) {
+  return [mood, weather].filter(Boolean).join('·');
+}
+
 function recordPreview(record) {
-  const part = (mood, text) => [mood ? `[${mood}]` : '', String(text || '').trim()].filter(Boolean).join(' ');
-  return [part(record.myMood, record.mine), part(record.theirMood, record.theirs)].filter(Boolean).join(' / ');
+  const part = (mood, weather, text) => {
+    const meta = recordMetaLabel(mood, weather);
+    return [meta ? `[${meta}]` : '', String(text || '').trim()].filter(Boolean).join(' ');
+  };
+  return [part(record.myMood, record.myWeather, record.mine), part(record.theirMood, record.theirWeather, record.theirs)].filter(Boolean).join(' / ');
 }
 
 function recordMoodChipsMarkup(side, selected) {
   return state.moodOptions.map((mood) => `
     <button class="mood-chip${mood === selected ? ' is-active' : ''}" type="button" data-mood-pick="${escapeHTML(mood)}" data-mood-side="${side}">${escapeHTML(mood)}</button>`).join('');
+}
+
+function recordWeatherChipsMarkup(side, selected) {
+  return state.weatherOptions.map((weather) => `
+    <button class="mood-chip weather-chip${weather === selected ? ' is-active' : ''}" type="button" data-weather-pick="${escapeHTML(weather)}" data-weather-side="${side}">${escapeHTML(weather)}</button>`).join('');
 }
 
 function renderRecords() {
@@ -5225,22 +6057,44 @@ function renderRecords() {
   const history = [...state.records].sort((a, b) => b.date.localeCompare(a.date));
   const myMood = record ? record.myMood || '' : '';
   const theirMood = record ? record.theirMood || '' : '';
+  const myWeather = record ? record.myWeather || '' : '';
+  const theirWeather = record ? record.theirWeather || '' : '';
   els.recordBody.innerHTML = `
     <div class="record-date-row">
       <label>日期</label>
       <input class="record-date-input" type="date" value="${ui.recordDate}" data-record-date>
+    </div>
+    <div class="record-tool-row">
       <button class="text-button" type="button" data-mood-manage>心情</button>
+      <button class="text-button" type="button" data-weather-manage>天气</button>
+      <button class="text-button" type="button" data-record-library>记录字卡</button>
     </div>
     <div class="record-fields">
-      <div class="record-field" data-mood-field="mine">
+      <div class="record-field" data-record-field="mine">
         <label>我</label>
-        <div class="mood-row" data-mood-row="mine">${recordMoodChipsMarkup('mine', myMood)}</div>
-        <textarea data-record-field="mine" placeholder="写下今天……">${escapeHTML(record ? record.mine : '')}</textarea>
+        <div class="record-mood-block" data-mood-row="mine">
+          <span class="record-sub-label">心情</span>
+          <div class="mood-row">${recordMoodChipsMarkup('mine', myMood)}</div>
+        </div>
+        <div class="record-weather-block" data-weather-row="mine">
+          <span class="record-sub-label">天气</span>
+          <div class="mood-row">${recordWeatherChipsMarkup('mine', myWeather)}</div>
+        </div>
+        <div class="record-text-head"><span>记录</span><button class="text-button" type="button" data-record-pick="mine">选字卡</button></div>
+        <textarea data-record-text="mine" placeholder="写下今天……">${escapeHTML(record ? record.mine : '')}</textarea>
       </div>
-      <div class="record-field" data-mood-field="theirs">
+      <div class="record-field" data-record-field="theirs">
         <label>对方</label>
-        <div class="mood-row" data-mood-row="theirs">${recordMoodChipsMarkup('theirs', theirMood)}</div>
-        <textarea data-record-field="theirs" placeholder="对方会写下什么？">${escapeHTML(record ? record.theirs : '')}</textarea>
+        <div class="record-mood-block" data-mood-row="theirs">
+          <span class="record-sub-label">心情</span>
+          <div class="mood-row">${recordMoodChipsMarkup('theirs', theirMood)}</div>
+        </div>
+        <div class="record-weather-block" data-weather-row="theirs">
+          <span class="record-sub-label">天气</span>
+          <div class="mood-row">${recordWeatherChipsMarkup('theirs', theirWeather)}</div>
+        </div>
+        <div class="record-text-head"><span>记录</span><button class="text-button" type="button" data-record-pick="theirs">选字卡</button></div>
+        <textarea data-record-text="theirs" placeholder="对方会写下什么？">${escapeHTML(record ? record.theirs : '')}</textarea>
       </div>
     </div>
     <div class="record-actions">
@@ -5248,30 +6102,37 @@ function renderRecords() {
       <button class="text-button" type="button" data-record-send>发送到对话</button>
     </div>
     <div class="section-head"><span class="section-label">历史</span><span class="section-label">${history.length} 天</span></div>
-    ${history.length ? `<div class="record-history">${history.map((item) => `
+    ${history.length ? `<div class="record-history">${history.map((item) => {
+      const meta = [recordMetaLabel(item.myMood, item.myWeather), recordMetaLabel(item.theirMood, item.theirWeather)].filter(Boolean).join(' / ');
+      return `
       <div class="record-item">
         <button class="record-item-main" type="button" data-record-open="${item.date}">
-          <span class="record-item-date">${item.date}${item.myMood || item.theirMood ? ` · ${escapeHTML([item.myMood, item.theirMood].filter(Boolean).join(' / '))}` : ''}</span>
+          <span class="record-item-date">${item.date}${meta ? ` · ${escapeHTML(meta)}` : ''}</span>
           <span class="record-item-preview">${escapeHTML(recordPreview(item) || '空记录')}</span>
         </button>
         <button class="record-item-delete" type="button" data-record-delete="${item.date}" aria-label="删除记录">${ICONS.trash}</button>
-      </div>`).join('')}</div>` : `<div class="empty-panel">${ICONS.card}<p>还没有记录</p></div>`}`;
+      </div>`;
+    }).join('')}</div>` : `<div class="empty-panel">${ICONS.card}<p>还没有记录</p></div>`}`;
 }
 
 function readRecordForm() {
   const dateInput = els.recordBody.querySelector('[data-record-date]');
-  const mineInput = els.recordBody.querySelector('[data-record-field="mine"]');
-  const theirsInput = els.recordBody.querySelector('[data-record-field="theirs"]');
-  const readMood = (side) => {
-    const chip = els.recordBody.querySelector(`[data-mood-row="${side}"] .mood-chip.is-active`);
-    return chip ? chip.dataset.moodPick || '' : '';
+  const mineInput = els.recordBody.querySelector('[data-record-text="mine"]');
+  const theirsInput = els.recordBody.querySelector('[data-record-text="theirs"]');
+  const readChip = (side, kind) => {
+    const row = kind === 'mood' ? 'data-mood-row' : 'data-weather-row';
+    const chip = els.recordBody.querySelector(`[${row}="${side}"] .mood-chip.is-active`);
+    if (!chip) return '';
+    return kind === 'mood' ? chip.dataset.moodPick || '' : chip.dataset.weatherPick || '';
   };
   return {
     date: normalizeDateValue(dateInput ? dateInput.value : '') || ui.recordDate || dateKey(Date.now()),
     mine: mineInput ? mineInput.value.trim() : '',
     theirs: theirsInput ? theirsInput.value.trim() : '',
-    myMood: readMood('mine'),
-    theirMood: readMood('theirs'),
+    myMood: readChip('mine', 'mood'),
+    theirMood: readChip('theirs', 'mood'),
+    myWeather: readChip('mine', 'weather'),
+    theirWeather: readChip('theirs', 'weather'),
   };
 }
 
@@ -5287,6 +6148,8 @@ function saveRecordFromForm({ silent = false } = {}) {
     record.theirs = form.theirs;
     record.myMood = form.myMood;
     record.theirMood = form.theirMood;
+    record.myWeather = form.myWeather;
+    record.theirWeather = form.theirWeather;
     record.updatedAt = Date.now();
   } else {
     record = {
@@ -5296,6 +6159,8 @@ function saveRecordFromForm({ silent = false } = {}) {
       theirs: form.theirs,
       myMood: form.myMood,
       theirMood: form.theirMood,
+      myWeather: form.myWeather,
+      theirWeather: form.theirWeather,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -5308,6 +6173,55 @@ function saveRecordFromForm({ silent = false } = {}) {
     toast('已保存');
   }
   return record;
+}
+
+function recordLibraryCategories(kind) {
+  return state.recordCards.categories.filter((category) => category.kind === kind);
+}
+
+function recordLibraryItems(kind, includeBlocked = false) {
+  const ids = new Set(recordLibraryCategories(kind).map((category) => category.id));
+  return state.recordCards.items.filter((item) => ids.has(item.categoryId) && (includeBlocked || !item.blocked));
+}
+
+function recordPick(kind) {
+  const items = recordLibraryItems(kind);
+  if (items.length) return items[randomInt(0, items.length - 1)].text;
+  if (kind === 'mood') return state.moodOptions[randomInt(0, state.moodOptions.length - 1)] || '';
+  if (kind === 'weather') return state.weatherOptions[randomInt(0, state.weatherOptions.length - 1)] || '';
+  return '';
+}
+
+function addRecordLibraryItem(kind, text) {
+  const category = recordLibraryCategories(kind)[0];
+  if (!category) return;
+  state.recordCards.items.push({
+    id: uid('rc'),
+    text,
+    categoryId: category.id,
+    blocked: false,
+    createdAt: Date.now(),
+  });
+}
+
+function removeRecordLibraryItemByText(kind, text) {
+  const ids = new Set(recordLibraryCategories(kind).map((category) => category.id));
+  const index = state.recordCards.items.findIndex((item) => ids.has(item.categoryId) && item.text === text);
+  if (index >= 0) state.recordCards.items.splice(index, 1);
+}
+
+function syncOptionPoolFromRecordLibrary(kind) {
+  const values = [];
+  const seen = new Set();
+  for (const item of recordLibraryItems(kind)) {
+    if (seen.has(item.text)) continue;
+    seen.add(item.text);
+    values.push(item.text);
+    if (values.length >= 24) break;
+  }
+  if (!values.length) return;
+  if (kind === 'mood') state.moodOptions = values;
+  if (kind === 'weather') state.weatherOptions = values;
 }
 
 function openMoodManager() {
@@ -5354,6 +6268,7 @@ function openMoodManager() {
           return;
         }
         state.moodOptions.push(value);
+        addRecordLibraryItem('mood', value);
         persist();
         if (input) input.value = '';
         rerenderList();
@@ -5374,6 +6289,7 @@ function openMoodManager() {
             return;
           }
           state.moodOptions.splice(index, 1);
+          removeRecordLibraryItemByText('mood', mood);
           persist();
           rerenderList();
           toast('已删除');
@@ -5383,6 +6299,202 @@ function openMoodManager() {
         if (event.key === 'Enter' && event.target.closest('[data-mood-input]')) {
           event.preventDefault();
           addMood();
+        }
+      });
+    },
+  });
+}
+
+function openWeatherManager() {
+  const renderRows = () => state.weatherOptions.map((weather, index) => `
+    <div class="pat-copy-item">
+      <span class="pat-copy-text">${escapeHTML(weather)}</span>
+      <button class="nickname-action" type="button" data-weather-delete="${index}" aria-label="删除天气">${ICONS.close}</button>
+    </div>`).join('');
+  openSheet({
+    title: '天气',
+    body: `
+      <div class="pat-copy-list" data-weather-list>${renderRows()}</div>
+      <div class="nickname-add-row">
+        <input class="wide-input" type="text" maxlength="12" placeholder="添加天气，如 晴" data-weather-input>
+        <button class="mini-button" type="button" data-weather-add>添加</button>
+      </div>`,
+    onMount(sheet) {
+      const rerenderList = () => {
+        const list = sheet.querySelector('[data-weather-list]');
+        if (!list) return;
+        list.innerHTML = renderRows();
+        if (ui.screen === 'records') renderRecords();
+      };
+      const addWeather = () => {
+        const input = sheet.querySelector('[data-weather-input]');
+        const value = input ? input.value.trim().slice(0, 12) : '';
+        if (!value) {
+          toast('请输入天气');
+          return;
+        }
+        if (state.weatherOptions.includes(value)) {
+          toast('这个天气已经存在');
+          return;
+        }
+        if (state.weatherOptions.length >= 24) {
+          toast('天气数量已达上限');
+          return;
+        }
+        state.weatherOptions.push(value);
+        addRecordLibraryItem('weather', value);
+        persist();
+        if (input) input.value = '';
+        rerenderList();
+        toast('已添加');
+      };
+      sheet.addEventListener('click', (event) => {
+        if (event.target.closest('[data-weather-add]')) {
+          addWeather();
+          return;
+        }
+        const deleteButton = event.target.closest('[data-weather-delete]');
+        if (deleteButton) {
+          const index = Number(deleteButton.dataset.weatherDelete);
+          const weather = state.weatherOptions[index];
+          if (weather === undefined) return;
+          if (state.weatherOptions.length <= 1) {
+            toast('至少保留一个天气');
+            return;
+          }
+          state.weatherOptions.splice(index, 1);
+          removeRecordLibraryItemByText('weather', weather);
+          persist();
+          rerenderList();
+          toast('已删除');
+        }
+      });
+      sheet.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.closest('[data-weather-input]')) {
+          event.preventDefault();
+          addWeather();
+        }
+      });
+    },
+  });
+}
+
+function openRecordLibraryManager() {
+  const kindNames = { mood: '心情', weather: '天气', daily: '日常' };
+  const bodyMarkup = () => state.recordCards.categories.map((category) => {
+    const items = state.recordCards.items.filter((item) => item.categoryId === category.id);
+    return `
+      <div class="record-lib-section" data-rc-category="${category.id}">
+        <div class="record-lib-head"><span>${escapeHTML(kindNames[category.kind] || category.name)}</span><span>${items.length}</span></div>
+        <div class="record-lib-items">
+          ${items.length ? items.map((item) => `
+            <div class="pat-copy-item">
+              <span class="pat-copy-text">${escapeHTML(item.text)}</span>
+              <div class="record-lib-actions">
+                <button class="nickname-action" type="button" data-rc-edit="${item.id}" aria-label="编辑字卡">${ICONS.edit}</button>
+                <button class="nickname-action" type="button" data-rc-delete="${item.id}" aria-label="删除字卡">${ICONS.close}</button>
+              </div>
+            </div>`).join('') : '<div class="record-lib-empty">暂无字卡</div>'}
+        </div>
+        <div class="nickname-add-row">
+          <input class="wide-input" type="text" maxlength="240" placeholder="添加${kindNames[category.kind] || ''}字卡" data-rc-input="${category.id}">
+          <button class="mini-button" type="button" data-rc-add="${category.id}">添加</button>
+        </div>
+      </div>`;
+  }).join('');
+  openSheet({
+    title: '记录字卡',
+    body: `<div class="record-lib-list" data-rc-list>${bodyMarkup()}</div>`,
+    onMount(sheet) {
+      const refresh = () => {
+        const list = sheet.querySelector('[data-rc-list]');
+        if (list) list.innerHTML = bodyMarkup();
+        if (ui.screen === 'records') renderRecords();
+      };
+      const addItem = (categoryId) => {
+        const category = state.recordCards.categories.find((item) => item.id === categoryId);
+        if (!category) return;
+        const input = sheet.querySelector(`[data-rc-input="${categoryId}"]`);
+        const value = input ? input.value.trim().slice(0, 240) : '';
+        if (!value) {
+          toast('请输入字卡内容');
+          return;
+        }
+        if (state.recordCards.items.some((entry) => entry.categoryId === categoryId && entry.text === value)) {
+          toast('这张字卡已经存在');
+          return;
+        }
+        state.recordCards.items.push({ id: uid('rc'), text: value, categoryId, blocked: false, createdAt: Date.now() });
+        if (category.kind === 'mood' || category.kind === 'weather') {
+          const options = category.kind === 'mood' ? state.moodOptions : state.weatherOptions;
+          if (!options.includes(value) && options.length < 24) options.push(value);
+        }
+        persist();
+        refresh();
+        const nextInput = sheet.querySelector(`[data-rc-input="${categoryId}"]`);
+        if (nextInput) nextInput.focus();
+        toast('已添加');
+      };
+      sheet.addEventListener('click', async (event) => {
+        const addButton = event.target.closest('[data-rc-add]');
+        if (addButton) {
+          addItem(addButton.dataset.rcAdd);
+          return;
+        }
+        const editButton = event.target.closest('[data-rc-edit]');
+        if (editButton) {
+          const item = state.recordCards.items.find((entry) => entry.id === editButton.dataset.rcEdit);
+          if (!item) return;
+          const category = state.recordCards.categories.find((entry) => entry.id === item.categoryId);
+          const value = await openPrompt({ title: '编辑字卡', label: '内容', value: item.text, confirmText: '保存' });
+          if (value === null || !value.trim()) {
+            openRecordLibraryManager();
+            return;
+          }
+          const nextText = value.trim().slice(0, 240);
+          const duplicate = state.recordCards.items.some((entry) => entry.id !== item.id && entry.categoryId === item.categoryId && entry.text === nextText);
+          if (duplicate) {
+            openRecordLibraryManager();
+            toast('这张字卡已经存在');
+            return;
+          }
+          const oldText = item.text;
+          item.text = nextText;
+          if (category && (category.kind === 'mood' || category.kind === 'weather')) {
+            const options = category.kind === 'mood' ? state.moodOptions : state.weatherOptions;
+            const optionIndex = options.indexOf(oldText);
+            if (optionIndex >= 0) options[optionIndex] = nextText;
+          }
+          persist();
+          openRecordLibraryManager();
+          toast('已保存');
+          return;
+        }
+        const deleteButton = event.target.closest('[data-rc-delete]');
+        if (deleteButton) {
+          const index = state.recordCards.items.findIndex((entry) => entry.id === deleteButton.dataset.rcDelete);
+          if (index < 0) return;
+          const item = state.recordCards.items[index];
+          const category = state.recordCards.categories.find((entry) => entry.id === item.categoryId);
+          if (category && (category.kind === 'mood' || category.kind === 'weather')) {
+            const options = category.kind === 'mood' ? state.moodOptions : state.weatherOptions;
+            if (options.length <= 1) {
+              toast(category.kind === 'mood' ? '至少保留一个心情' : '至少保留一个天气');
+              return;
+            }
+            const optionIndex = options.indexOf(item.text);
+            if (optionIndex >= 0) options.splice(optionIndex, 1);
+          }
+          state.recordCards.items.splice(index, 1);
+          persist();
+          refresh();
+          toast('已删除');
+        }
+      });
+      sheet.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.closest('[data-rc-input]')) {
+          event.preventDefault();
+          addItem(event.target.dataset.rcInput);
         }
       });
     },
@@ -5402,6 +6514,10 @@ function autoGenerateRecord(date) {
     }
   }
   if (!text) {
+    const daily = recordLibraryItems('daily');
+    if (daily.length) text = daily[randomInt(0, daily.length - 1)].text;
+  }
+  if (!text) {
     const pool = [
       '今天很安静，窗外的光落在桌角。',
       '路过一棵开花的树，想起你说过喜欢。',
@@ -5411,8 +6527,9 @@ function autoGenerateRecord(date) {
     ];
     text = pool[randomInt(0, pool.length - 1)];
   }
+  const theirMood = recordPick('mood');
+  const theirWeather = recordPick('weather');
   if (!record) {
-    const theirMood = state.moodOptions.length ? state.moodOptions[randomInt(0, state.moodOptions.length - 1)] : '';
     record = {
       id: uid('record'),
       date,
@@ -5420,15 +6537,16 @@ function autoGenerateRecord(date) {
       theirs: text,
       myMood: '',
       theirMood,
+      myWeather: '',
+      theirWeather,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
     state.records.push(record);
   } else {
     record.theirs = text;
-    if (!record.theirMood && state.moodOptions.length) {
-      record.theirMood = state.moodOptions[randomInt(0, state.moodOptions.length - 1)];
-    }
+    if (!record.theirMood && theirMood) record.theirMood = theirMood;
+    if (!record.theirWeather && theirWeather) record.theirWeather = theirWeather;
     record.updatedAt = Date.now();
   }
   persist();
@@ -5455,13 +6573,15 @@ function tickRecordAuto() {
 
 function openRecordMessage(message) {
   const record = message.record || {};
+  const myMeta = recordMetaLabel(record.myMood, record.myWeather);
+  const theirMeta = recordMetaLabel(record.theirMood, record.theirWeather);
   openSheet({
     title: '今日记录',
     body: `
       <p class="letter-detail-date">${escapeHTML(record.date || '')}</p>
       <div class="record-fields">
-        <div class="record-field"><label>我${record.myMood ? ` · ${escapeHTML(record.myMood)}` : ''}</label><p class="letter-detail-body">${escapeHTML(record.mine || '—')}</p></div>
-        <div class="record-field"><label>对方${record.theirMood ? ` · ${escapeHTML(record.theirMood)}` : ''}</label><p class="letter-detail-body">${escapeHTML(record.theirs || '—')}</p></div>
+        <div class="record-field"><label>我${myMeta ? ` · ${escapeHTML(myMeta)}` : ''}</label><p class="letter-detail-body">${escapeHTML(record.mine || '—')}</p></div>
+        <div class="record-field"><label>对方${theirMeta ? ` · ${escapeHTML(theirMeta)}` : ''}</label><p class="letter-detail-body">${escapeHTML(record.theirs || '—')}</p></div>
       </div>
       <div class="sheet-buttons"><button class="button ghost" type="button" data-close-modal>关闭</button></div>`,
   });
@@ -5469,17 +6589,21 @@ function openRecordMessage(message) {
 
 function exportRecordsTxt() {
   const records = [...state.records].sort((a, b) => a.date.localeCompare(b.date));
+  const metaLine = (mood, weather) => {
+    const parts = [];
+    if (mood) parts.push(`心情：${mood}`);
+    if (weather) parts.push(`天气：${weather}`);
+    return parts.length ? `（${parts.join('；')}）` : '';
+  };
   const content = records.map((record) => {
-    const mineMood = record.myMood ? `（心情：${record.myMood}）` : '';
-    const theirMood = record.theirMood ? `（心情：${record.theirMood}）` : '';
-    return `【${record.date}】\n我${mineMood}：${record.mine}\n对方${theirMood}：${record.theirs}`;
+    return `【${record.date}】\n我${metaLine(record.myMood, record.myWeather)}：${record.mine}\n对方${metaLine(record.theirMood, record.theirWeather)}：${record.theirs}`;
   }).join('\n\n');
   downloadText(content, `yuyin-records-${dateStamp()}.txt`, 'text/plain;charset=utf-8');
   toast('记录已导出');
 }
 
 function exportRecordsJson() {
-  const payload = { app: 'yuyin-records', version: 1, records: state.records };
+  const payload = { app: 'yuyin-records', version: 2, records: state.records, recordCards: state.recordCards, moodOptions: state.moodOptions, weatherOptions: state.weatherOptions };
   downloadText(JSON.stringify(payload, null, 2), `yuyin-records-${dateStamp()}.json`, 'application/json');
   toast('记录已导出');
 }
@@ -5498,18 +6622,28 @@ function parseRecordsTxt(text) {
     let theirs = '';
     let myMood = '';
     let theirMood = '';
+    let myWeather = '';
+    let theirWeather = '';
     let mode = '';
     for (const line of lines) {
-      const mineMatch = line.match(/^我(?:（心情：(.*?)）)?：(.*)$/);
-      const theirsMatch = line.match(/^对方(?:（心情：(.*?)）)?：(.*)$/);
-      if (mineMatch) {
-        mode = 'mine';
-        myMood = mineMatch[1] || '';
-        mine += mineMatch[2];
-      } else if (theirsMatch) {
-        mode = 'theirs';
-        theirMood = theirsMatch[1] || '';
-        theirs += theirsMatch[2];
+      const sideMatch = line.match(/^(我|对方)(?:（(.*?)）)?：(.*)$/);
+      if (sideMatch) {
+        const side = sideMatch[1];
+        const meta = sideMatch[2] || '';
+        const content = sideMatch[3] || '';
+        const mood = (meta.match(/心情：([^；]*)/) || [])[1] || '';
+        const weather = (meta.match(/天气：([^；]*)/) || [])[1] || '';
+        if (side === '我') {
+          mode = 'mine';
+          myMood = mood;
+          myWeather = weather;
+          mine += content;
+        } else {
+          mode = 'theirs';
+          theirMood = mood;
+          theirWeather = weather;
+          theirs += content;
+        }
       } else if (mode === 'mine') {
         mine += `\n${line}`;
       } else if (mode === 'theirs') {
@@ -5524,6 +6658,8 @@ function parseRecordsTxt(text) {
         theirs: theirs.trim(),
         myMood: myMood.trim().slice(0, 12),
         theirMood: theirMood.trim().slice(0, 12),
+        myWeather: myWeather.trim().slice(0, 12),
+        theirWeather: theirWeather.trim().slice(0, 12),
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
@@ -5532,15 +6668,60 @@ function parseRecordsTxt(text) {
   return records;
 }
 
+function mergeRecordImportExtras(payload) {
+  if (!payload || typeof payload !== 'object') return;
+  const incoming = payload.recordCards && typeof payload.recordCards === 'object' ? normalizeRecordCards(payload.recordCards, defaultRecordCards()) : null;
+  const optionExtras = [
+    ['mood', Array.isArray(payload.moodOptions) ? payload.moodOptions : []],
+    ['weather', Array.isArray(payload.weatherOptions) ? payload.weatherOptions : []],
+  ];
+  const ensureCategory = (kind, name) => {
+    let category = state.recordCards.categories.find((item) => item.kind === kind);
+    if (!category) {
+      category = { id: uid('rcat'), name: name || (kind === 'mood' ? '心情' : '天气'), kind, createdAt: Date.now() };
+      state.recordCards.categories.push(category);
+    }
+    return category;
+  };
+  if (incoming) {
+    for (const category of incoming.categories) {
+      let target = state.recordCards.categories.find((item) => item.kind === category.kind && item.name === category.name);
+      if (!target) {
+        target = { id: uid('rcat'), name: category.name, kind: category.kind, createdAt: Date.now() };
+        state.recordCards.categories.push(target);
+      }
+      for (const item of incoming.items.filter((entry) => entry.categoryId === category.id)) {
+        if (state.recordCards.items.some((entry) => entry.categoryId === target.id && entry.text === item.text)) continue;
+        state.recordCards.items.push({ id: uid('rc'), text: item.text, categoryId: target.id, blocked: !!item.blocked, createdAt: item.createdAt || Date.now() });
+      }
+    }
+  }
+  for (const [kind, list] of optionExtras) {
+    const options = kind === 'mood' ? state.moodOptions : state.weatherOptions;
+    const category = ensureCategory(kind, kind === 'mood' ? '心情' : '天气');
+    for (const raw of list) {
+      const text = String(raw || '').trim().slice(0, 12);
+      if (!text) continue;
+      const inOptions = options.includes(text);
+      const inLibrary = state.recordCards.items.some((entry) => entry.categoryId === category.id && entry.text === text);
+      if (inOptions && inLibrary) continue;
+      if (!inOptions && options.length < 24) options.push(text);
+      if (!inLibrary) state.recordCards.items.push({ id: uid('rc'), text, categoryId: category.id, blocked: false, createdAt: Date.now() });
+    }
+  }
+}
+
 function importRecords() {
   pickFile({ accept: '.json,.txt,text/plain,application/json', onFiles: async (files) => {
     const file = files[0];
     let incoming = [];
+    let jsonPayload = null;
     try {
       const text = await readFileAsText(file);
       if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{')) {
         const payload = JSON.parse(text);
         const data = payload && payload.data ? payload.data : payload;
+        jsonPayload = data;
         incoming = Array.isArray(data.records) ? data.records : [];
       } else {
         incoming = parseRecordsTxt(text);
@@ -5549,15 +6730,17 @@ function importRecords() {
       toast('文件无法读取');
       return;
     }
-    if (!incoming.length) {
+    const hasExtras = jsonPayload && (jsonPayload.recordCards || jsonPayload.moodOptions || jsonPayload.weatherOptions);
+    if (!incoming.length && !hasExtras) {
       toast('没有可导入的记录');
       return;
     }
     const confirmed = await openConfirm({ title: '导入记录', text: '同名日期的记录将被覆盖。', confirmText: '导入' });
     if (!confirmed) return;
-    state.records = normalizeRecords([...state.records, ...incoming]);
+    if (jsonPayload) mergeRecordImportExtras(jsonPayload);
+    if (incoming.length) state.records = normalizeRecords([...state.records, ...incoming]);
     persist();
-    renderRecords();
+    if (ui.screen === 'records') renderRecords();
     toast('记录已导入');
   } });
 }
@@ -5580,11 +6763,43 @@ function openRecordMoreMenu() {
   ]);
 }
 
+function openRecordTextPicker(side) {
+  const items = recordLibraryItems('daily');
+  if (!items.length) {
+    toast('日常字卡为空');
+    return;
+  }
+  openActionSheet('日常字卡', items.map((item) => ({
+    label: item.text,
+    icon: 'card',
+    run: () => {
+      const textarea = els.recordBody.querySelector(`[data-record-text="${side}"]`);
+      if (!textarea) return;
+      const current = textarea.value.trim();
+      textarea.value = current ? `${current} ${item.text}` : item.text;
+      textarea.focus();
+    },
+  })));
+}
+
 function bindRecordInteractions() {
   els.recordMoreBtn.addEventListener('click', openRecordMoreMenu);
   els.recordBody.addEventListener('click', async (event) => {
     if (event.target.closest('[data-mood-manage]')) {
       openMoodManager();
+      return;
+    }
+    if (event.target.closest('[data-weather-manage]')) {
+      openWeatherManager();
+      return;
+    }
+    if (event.target.closest('[data-record-library]')) {
+      openRecordLibraryManager();
+      return;
+    }
+    const pickButton = event.target.closest('[data-record-pick]');
+    if (pickButton) {
+      openRecordTextPicker(pickButton.dataset.recordPick === 'theirs' ? 'theirs' : 'mine');
       return;
     }
     const moodChip = event.target.closest('[data-mood-pick]');
@@ -5593,6 +6808,15 @@ function bindRecordInteractions() {
       const wasActive = moodChip.classList.contains('is-active');
       els.recordBody.querySelectorAll(`[data-mood-row="${side}"] .mood-chip`).forEach((chip) => {
         chip.classList.toggle('is-active', chip === moodChip && !wasActive);
+      });
+      return;
+    }
+    const weatherChip = event.target.closest('[data-weather-pick]');
+    if (weatherChip) {
+      const side = weatherChip.dataset.weatherSide === 'theirs' ? 'theirs' : 'mine';
+      const wasActive = weatherChip.classList.contains('is-active');
+      els.recordBody.querySelectorAll(`[data-weather-row="${side}"] .mood-chip`).forEach((chip) => {
+        chip.classList.toggle('is-active', chip === weatherChip && !wasActive);
       });
       return;
     }
@@ -5629,6 +6853,1112 @@ function bindRecordInteractions() {
     if (!dateInput) return;
     ui.recordDate = normalizeDateValue(dateInput.value) || dateKey(Date.now());
     renderRecords();
+  });
+}
+
+/* Games */
+
+const UNO_COLORS = ['red', 'yellow', 'green', 'blue'];
+const UNO_COLOR_LABELS = { red: '红', yellow: '黄', green: '绿', blue: '蓝' };
+const UNO_VALUE_LABELS = { skip: '禁', reverse: '转', draw2: '+2', wild: '万能', wild4: '+4' };
+const MAID_RANKS = ['1', '2', '3', '4', '5', '6', 'joker'];
+
+function activeDrawCategories() {
+  return state.games.draws.categories.filter((category) => !category.blocked);
+}
+
+function activeDrawItems() {
+  const cats = activeDrawCategories().map((category) => category.id);
+  return state.games.draws.items.filter((item) => cats.includes(item.categoryId) && !item.blocked);
+}
+
+function renderGames() {
+  if (!els.gameBody) return;
+  ensureOldMaidStarted();
+  ensureUnoStarted();
+  const tabs = [
+    ['draw', '抽签'],
+    ['tic', '井字棋'],
+    ['maid', '抽鬼牌'],
+    ['uno', 'UNO'],
+  ];
+  let panel = '';
+  if (ui.gameTab === 'tic') panel = ticPanelMarkup();
+  else if (ui.gameTab === 'maid') panel = maidPanelMarkup();
+  else if (ui.gameTab === 'uno') panel = unoPanelMarkup();
+  else {
+    ui.gameTab = 'draw';
+    panel = drawPanelMarkup();
+  }
+  els.gameBody.innerHTML = `
+    <div class="segmented game-tabs">
+      ${tabs.map(([key, label]) => `<button type="button" data-game-tab="${key}" class="${ui.gameTab === key ? 'is-active' : ''}">${label}</button>`).join('')}
+    </div>
+    <div class="game-panel" data-game-panel>${panel}</div>`;
+  if (ui.gameTab === 'tic' && state.games.ticTacToe.result === null && state.games.ticTacToe.turn === 'them') scheduleTicAi(360);
+  if (ui.gameTab === 'maid' && state.games.oldMaid.result === null && state.games.oldMaid.turn === 'them') scheduleMaidAi(520);
+  if (ui.gameTab === 'uno' && state.games.uno.result === null && state.games.uno.turn === 'them') scheduleUnoAi(560);
+}
+
+/* Draw lots */
+
+function drawPanelMarkup() {
+  const draws = state.games.draws;
+  const categories = activeDrawCategories();
+  if (ui.drawCategory !== 'all' && !categories.some((category) => category.id === ui.drawCategory)) ui.drawCategory = 'all';
+  const items = activeDrawItems().filter((item) => ui.drawCategory === 'all' || item.categoryId === ui.drawCategory);
+  const history = draws.history;
+  const latest = history[0] || null;
+  return `
+    <div class="draw-controls">
+      <div class="chips draw-chips">
+        <button class="chip${ui.drawCategory === 'all' ? ' is-active' : ''}" type="button" data-draw-category="all">全部</button>
+        ${categories.map((category) => `<button class="chip${ui.drawCategory === category.id ? ' is-active' : ''}" type="button" data-draw-category="${category.id}">${escapeHTML(category.name)}</button>`).join('')}
+      </div>
+      <button class="button primary draw-button" type="button" data-draw-now ${items.length ? '' : 'disabled'}>抽一张</button>
+    </div>
+    ${latest ? `
+      <div class="draw-result" data-draw-result>
+        ${latest.image ? `<img class="draw-result-image" src="${escapeHTML(latest.image)}" alt="">` : ''}
+        <div class="draw-result-kicker">${formatTime(latest.ts)}</div>
+        <strong class="draw-result-text">${escapeHTML(latest.text)}</strong>
+      </div>` : '<div class="game-empty">还没有抽签</div>'}
+    <div class="draw-toolbar">
+      <button class="mini-button" type="button" data-draw-manage>管理签项</button>
+      <button class="mini-button" type="button" data-draw-history-clear ${history.length ? '' : 'disabled'}>清空历史</button>
+    </div>
+    <div class="section-head"><span class="section-label">抽签历史</span><span class="section-label">${history.length} 次</span></div>
+    ${history.length ? `<div class="draw-history">${history.slice(0, 30).map((entry) => `
+      <div class="draw-history-item">
+        ${entry.image ? `<img src="${escapeHTML(entry.image)}" alt="">` : '<span class="draw-history-dot"></span>'}
+        <span class="draw-history-text">${escapeHTML(entry.text)}</span>
+        <span class="draw-history-time">${formatTime(entry.ts)}</span>
+      </div>`).join('')}</div>` : '<div class="game-empty small">暂无历史</div>'}`;
+}
+
+function drawRandomLot() {
+  const pool = activeDrawItems().filter((item) => ui.drawCategory === 'all' || item.categoryId === ui.drawCategory);
+  if (!pool.length) {
+    toast('这个分组没有可抽的签');
+    return;
+  }
+  const picked = pool[randomInt(0, pool.length - 1)];
+  state.games.draws.history.unshift({
+    id: uid('dh'),
+    itemId: picked.id,
+    text: picked.text,
+    image: picked.image || null,
+    categoryId: picked.categoryId,
+    ts: Date.now(),
+  });
+  state.games.draws.history = state.games.draws.history.slice(0, 200);
+  persist();
+  renderGames();
+}
+
+function openDrawManager() {
+  const draws = state.games.draws;
+  const catName = (id) => (draws.categories.find((category) => category.id === id) || {}).name || '未分组';
+  const listMarkup = () => draws.items.length
+    ? draws.items.map((item) => `
+        <div class="draw-manage-item">
+          ${item.image ? `<img src="${escapeHTML(item.image)}" alt="">` : '<span class="draw-history-dot"></span>'}
+          <div class="draw-manage-main"><strong>${escapeHTML(item.text)}</strong><span>${escapeHTML(catName(item.categoryId))}</span></div>
+          <button class="nickname-action" type="button" data-draw-edit="${item.id}" aria-label="编辑签项">${ICONS.edit}</button>
+          <button class="nickname-action" type="button" data-draw-delete="${item.id}" aria-label="删除签项">${ICONS.close}</button>
+        </div>`).join('')
+    : '<div class="game-empty small">还没有签项</div>';
+  openSheet({
+    title: '抽签管理',
+    body: `
+      <div class="sticker-panel-actions draw-manage-actions">
+        <button class="mini-button" type="button" data-draw-add>添加签项</button>
+        <button class="mini-button" type="button" data-draw-cats>分组管理</button>
+        <button class="mini-button" type="button" data-draw-export>导出</button>
+        <button class="mini-button" type="button" data-draw-import>导入</button>
+      </div>
+      <div class="draw-manage-list" data-draw-manage-list>${listMarkup()}</div>`,
+    onMount(sheet) {
+      sheet.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-draw-add]')) {
+          openDrawItemEditor(null);
+          return;
+        }
+        if (event.target.closest('[data-draw-cats]')) {
+          openDrawCategoryManager();
+          return;
+        }
+        if (event.target.closest('[data-draw-export]')) {
+          exportDrawsJson();
+          return;
+        }
+        if (event.target.closest('[data-draw-import]')) {
+          importDrawsJson();
+          return;
+        }
+        const editButton = event.target.closest('[data-draw-edit]');
+        if (editButton) {
+          openDrawItemEditor(editButton.dataset.drawEdit);
+          return;
+        }
+        const deleteButton = event.target.closest('[data-draw-delete]');
+        if (deleteButton) {
+          const item = state.games.draws.items.find((entry) => entry.id === deleteButton.dataset.drawDelete);
+          if (!item) return;
+          const confirmed = await openConfirm({ title: '删除签项', text: `「${item.text}」将被删除。`, confirmText: '删除', danger: true });
+          if (!confirmed) {
+            openDrawManager();
+            return;
+          }
+          state.games.draws.items = state.games.draws.items.filter((entry) => entry.id !== item.id);
+          persist();
+          openDrawManager();
+          if (ui.screen === 'games') renderGames();
+          toast('已删除');
+        }
+      });
+    },
+  });
+}
+
+function openDrawItemEditor(itemId = null) {
+  const existing = itemId ? state.games.draws.items.find((item) => item.id === itemId) : null;
+  const draws = state.games.draws;
+  if (!draws.categories.length) draws.categories.push({ id: uid('gcat'), name: '未分组', blocked: false, createdAt: Date.now() });
+  let imageData = existing && existing.image ? existing.image : null;
+  const categoryId = existing ? existing.categoryId : draws.categories[0].id;
+  const imageMarkup = () => (imageData ? `<img src="${escapeHTML(imageData)}" alt="">` : '<span>无图片</span>');
+  openSheet({
+    title: existing ? '编辑签项' : '添加签项',
+    body: `
+      <div class="form-field">
+        <label class="form-label">内容</label>
+        <textarea class="form-textarea" data-draw-text maxlength="80" placeholder="写下要抽到的内容">${escapeHTML(existing ? existing.text : '')}</textarea>
+      </div>
+      <div class="form-field">
+        <label class="form-label">分组</label>
+        <select class="form-select" data-draw-cat>
+          ${draws.categories.map((category) => `<option value="${category.id}"${category.id === categoryId ? ' selected' : ''}>${escapeHTML(category.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-field">
+        <label class="form-label">图片</label>
+        <div class="draw-image-picker">
+          <div class="draw-image-preview" data-draw-image-preview>${imageMarkup()}</div>
+          <div class="draw-image-buttons">
+            <button class="mini-button" type="button" data-draw-image-upload>上传</button>
+            <button class="mini-button" type="button" data-draw-image-remove ${imageData ? '' : 'hidden'}>移除</button>
+          </div>
+        </div>
+      </div>
+      <div class="sheet-buttons">
+        <button class="button ghost" type="button" data-close-modal>取消</button>
+        <button class="button primary" type="button" data-draw-save>保存</button>
+      </div>`,
+    onMount(sheet) {
+      sheet.addEventListener('click', (event) => {
+        if (event.target.closest('[data-draw-image-upload]')) {
+          pickFile({ accept: 'image/*', onFiles: async (files) => {
+            const file = files[0];
+            if (!file) return;
+            if (file.size > 6 * 1024 * 1024) {
+              toast(`「${file.name}」过大`);
+              return;
+            }
+            try {
+              const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+              imageData = await compressImage(file, { maxSize: 256, quality: 0.7, type });
+              const preview = sheet.querySelector('[data-draw-image-preview]');
+              if (preview) preview.innerHTML = imageMarkup();
+              const remove = sheet.querySelector('[data-draw-image-remove]');
+              if (remove) remove.hidden = false;
+            } catch (error) {
+              toast('图片无法读取');
+            }
+          } });
+          return;
+        }
+        if (event.target.closest('[data-draw-image-remove]')) {
+          imageData = null;
+          const preview = sheet.querySelector('[data-draw-image-preview]');
+          if (preview) preview.innerHTML = imageMarkup();
+          const remove = sheet.querySelector('[data-draw-image-remove]');
+          if (remove) remove.hidden = true;
+          return;
+        }
+        if (event.target.closest('[data-draw-save]')) {
+          const textInput = sheet.querySelector('[data-draw-text]');
+          const categorySelect = sheet.querySelector('[data-draw-cat]');
+          const text = textInput ? textInput.value.trim().slice(0, 80) : '';
+          if (!text && !imageData) {
+            toast('请输入内容或上传图片');
+            return;
+          }
+          const nextCategory = categorySelect && draws.categories.some((category) => category.id === categorySelect.value) ? categorySelect.value : draws.categories[0].id;
+          if (existing) {
+            existing.text = text || '图片签';
+            existing.image = imageData;
+            existing.categoryId = nextCategory;
+          } else {
+            draws.items.push({
+              id: uid('draw'),
+              text: text || '图片签',
+              image: imageData,
+              categoryId: nextCategory,
+              blocked: false,
+              createdAt: Date.now(),
+            });
+          }
+          persist();
+          openDrawManager();
+          if (ui.screen === 'games') renderGames();
+          toast(existing ? '已保存' : '已添加');
+        }
+      });
+    },
+  });
+}
+
+function openDrawCategoryManager() {
+  const draws = state.games.draws;
+  const catMarkup = () => draws.categories.map((category) => {
+    const count = draws.items.filter((item) => item.categoryId === category.id).length;
+    return `
+      <div class="pat-copy-item draw-cat-item">
+        <span class="pat-copy-text">${escapeHTML(category.name)}${category.blocked ? '（已屏蔽）' : ''}<small>${count}</small></span>
+        <div class="record-lib-actions">
+          <button class="text-button" type="button" data-dcat-toggle="${category.id}">${category.blocked ? '启用' : '屏蔽'}</button>
+          <button class="nickname-action" type="button" data-dcat-edit="${category.id}" aria-label="编辑分组">${ICONS.edit}</button>
+          <button class="nickname-action" type="button" data-dcat-delete="${category.id}" aria-label="删除分组">${ICONS.close}</button>
+        </div>
+      </div>`;
+  }).join('');
+  openSheet({
+    title: '抽签分组',
+    body: `
+      <div class="pat-copy-list" data-dcat-list>${catMarkup()}</div>
+      <div class="nickname-add-row">
+        <input class="wide-input" type="text" maxlength="16" placeholder="添加分组" data-dcat-input>
+        <button class="mini-button" type="button" data-dcat-add>添加</button>
+      </div>
+      <div class="sheet-buttons"><button class="button ghost" type="button" data-dcat-done>完成</button></div>`,
+    onMount(sheet) {
+      const refresh = () => {
+        const list = sheet.querySelector('[data-dcat-list]');
+        if (list) list.innerHTML = catMarkup();
+        if (ui.screen === 'games') renderGames();
+      };
+      const addCategory = () => {
+        const input = sheet.querySelector('[data-dcat-input]');
+        const name = input ? input.value.trim().slice(0, 16) : '';
+        if (!name) {
+          toast('请输入分组名');
+          return;
+        }
+        if (draws.categories.some((category) => category.name === name)) {
+          toast('这个分组已经存在');
+          return;
+        }
+        draws.categories.push({ id: uid('gcat'), name, blocked: false, createdAt: Date.now() });
+        persist();
+        refresh();
+        const nextInput = sheet.querySelector('[data-dcat-input]');
+        if (nextInput) nextInput.focus();
+        toast('已添加');
+      };
+      sheet.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-dcat-add]')) {
+          addCategory();
+          return;
+        }
+        if (event.target.closest('[data-dcat-done]')) {
+          openDrawManager();
+          return;
+        }
+        const toggleButton = event.target.closest('[data-dcat-toggle]');
+        if (toggleButton) {
+          const category = draws.categories.find((item) => item.id === toggleButton.dataset.dcatToggle);
+          if (!category) return;
+          category.blocked = !category.blocked;
+          persist();
+          refresh();
+          return;
+        }
+        const editButton = event.target.closest('[data-dcat-edit]');
+        if (editButton) {
+          const category = draws.categories.find((item) => item.id === editButton.dataset.dcatEdit);
+          if (!category) return;
+          const value = await openPrompt({ title: '编辑分组', label: '分组名', value: category.name, confirmText: '保存' });
+          if (value && value.trim()) {
+            const nextName = value.trim().slice(0, 16);
+            if (draws.categories.some((item) => item.id !== category.id && item.name === nextName)) toast('这个分组已经存在');
+            else {
+              category.name = nextName;
+              persist();
+            }
+          }
+          openDrawCategoryManager();
+          return;
+        }
+        const deleteButton = event.target.closest('[data-dcat-delete]');
+        if (deleteButton) {
+          const category = draws.categories.find((item) => item.id === deleteButton.dataset.dcatDelete);
+          if (!category) return;
+          if (draws.categories.length <= 1) {
+            toast('至少保留一个分组');
+            return;
+          }
+          const confirmed = await openConfirm({ title: '删除分组', text: `「${category.name}」及其中的签项将被删除。`, confirmText: '删除', danger: true });
+          if (!confirmed) {
+            openDrawCategoryManager();
+            return;
+          }
+          draws.categories = draws.categories.filter((item) => item.id !== category.id);
+          draws.items = draws.items.filter((item) => item.categoryId !== category.id);
+          persist();
+          openDrawCategoryManager();
+          if (ui.screen === 'games') renderGames();
+          toast('已删除');
+        }
+      });
+      sheet.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.closest('[data-dcat-input]')) {
+          event.preventDefault();
+          addCategory();
+        }
+      });
+    },
+  });
+}
+
+function exportDrawsJson() {
+  const draws = state.games.draws;
+  if (!draws.items.length) {
+    toast('还没有签项');
+    return;
+  }
+  const payload = { app: 'yuyin-draws', version: 1, exportedAt: new Date().toISOString(), categories: draws.categories, items: draws.items, history: draws.history };
+  downloadText(JSON.stringify(payload, null, 2), `yuyin-draws-${dateStamp()}.json`, 'application/json');
+  toast('抽签已导出');
+}
+
+function importDrawsJson() {
+  pickFile({ accept: '.json,application/json', onFiles: async (files) => {
+    let payload;
+    try {
+      payload = JSON.parse(await readFileAsText(files[0]));
+    } catch (error) {
+      toast('文件无法读取');
+      return;
+    }
+    const incoming = payload && payload.data
+      ? (payload.data.games && payload.data.games.draws ? payload.data.games.draws : payload.data)
+      : payload;
+    if (!incoming || typeof incoming !== 'object' || !Array.isArray(incoming.items)) {
+      toast('文件格式不正确');
+      return;
+    }
+    const normalized = normalizeDrawData({ categories: incoming.categories, items: incoming.items, history: [] }, defaultDrawData());
+    const target = state.games.draws;
+    const catMap = new Map();
+    const existingByName = new Map(target.categories.map((category) => [category.name, category]));
+    for (const category of normalized.categories) {
+      const match = existingByName.get(category.name);
+      if (match) {
+        catMap.set(category.id, match.id);
+      } else {
+        const newCategory = { id: uid('gcat'), name: category.name, blocked: false, createdAt: Date.now() };
+        target.categories.push(newCategory);
+        existingByName.set(newCategory.name, newCategory);
+        catMap.set(category.id, newCategory.id);
+      }
+    }
+    const seen = new Set(target.items.map((item) => `${item.text}\u0000${item.image || ''}`));
+    let added = 0;
+    for (const item of normalized.items) {
+      const key = `${item.text}\u0000${item.image || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      target.items.push({
+        id: uid('draw'),
+        text: item.text,
+        image: item.image || null,
+        categoryId: catMap.get(item.categoryId) || target.categories[0].id,
+        blocked: false,
+        createdAt: Date.now() + added,
+      });
+      added += 1;
+    }
+    if (!added) {
+      toast('没有新的签项');
+      return;
+    }
+    persist();
+    if (ui.screen === 'games') renderGames();
+    toast(`已导入 ${added} 个签项`);
+  } });
+}
+
+async function clearDrawHistory() {
+  const confirmed = await openConfirm({ title: '清空抽签历史', text: '抽签历史将被清除。', confirmText: '清空', danger: true });
+  if (!confirmed) return;
+  state.games.draws.history = [];
+  persist();
+  if (ui.screen === 'games') renderGames();
+  toast('已清空');
+}
+
+/* Tic-tac-toe */
+
+const TIC_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+function ticWinner(board) {
+  for (const line of TIC_LINES) {
+    const [a, b, c] = line;
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
+  }
+  return board.every((cell) => cell) ? 'draw' : null;
+}
+
+function ticResultLabel(result) {
+  if (result === 'me') return '你赢了';
+  if (result === 'them') return '对方赢了';
+  if (result === 'draw') return '平局';
+  return state.games.ticTacToe.turn === 'them' ? '对方正在想…' : '轮到你落子';
+}
+
+function ticPanelMarkup() {
+  const game = state.games.ticTacToe;
+  return `
+    <div class="tic-head">
+      <span class="game-status">${ticResultLabel(game.result)}</span>
+      <span class="game-stats">胜 ${game.stats.win} · 负 ${game.stats.lose} · 平 ${game.stats.draw}</span>
+    </div>
+    <div class="tic-board" data-tic-board>
+      ${game.board.map((cell, index) => `
+        <button class="tic-cell${cell ? ` is-${cell}` : ''}" type="button" data-tic-cell="${index}" ${cell || game.result || game.turn === 'them' ? 'disabled' : ''} aria-label="落子">
+          ${cell === 'me' ? '<span class="tic-mark me"></span>' : cell === 'them' ? '<span class="tic-mark them"></span>' : ''}
+        </button>`).join('')}
+    </div>
+    <div class="game-actions">
+      <button class="button primary" type="button" data-tic-restart>重新开始</button>
+    </div>`;
+}
+
+function ticRestart() {
+  if (ticTimer) {
+    clearTimeout(ticTimer);
+    ticTimer = null;
+  }
+  state.games.ticTacToe = { board: Array(9).fill(null), turn: 'me', result: null, stats: state.games.ticTacToe.stats };
+  persist();
+  renderGames();
+}
+
+function ticPlayerMove(index) {
+  const game = state.games.ticTacToe;
+  if (game.result || game.turn !== 'me' || !Number.isInteger(index) || index < 0 || index > 8 || game.board[index]) return;
+  game.board[index] = 'me';
+  const winner = ticWinner(game.board);
+  if (winner) {
+    game.result = winner;
+    if (winner === 'me') game.stats.win += 1;
+    else if (winner === 'draw') game.stats.draw += 1;
+    game.turn = 'me';
+    persist();
+    renderGames();
+    return;
+  }
+  game.turn = 'them';
+  persist();
+  renderGames();
+  scheduleTicAi(420);
+}
+
+function ticPickAiMove() {
+  const board = state.games.ticTacToe.board;
+  const empty = board.map((cell, index) => (cell ? null : index)).filter((index) => index !== null);
+  if (!empty.length) return null;
+  const findLine = (mark, pickWinning) => {
+    for (const line of TIC_LINES) {
+      const marks = line.filter((index) => board[index] === mark);
+      const blanks = line.filter((index) => !board[index]);
+      if (marks.length === 2 && blanks.length === 1) return blanks[0];
+    }
+    return null;
+  };
+  const win = findLine('them');
+  if (win !== null) return win;
+  const block = findLine('me');
+  if (block !== null) return block;
+  if (!board[4]) return 4;
+  const corners = [0, 2, 6, 8].filter((index) => !board[index]);
+  if (corners.length) return corners[randomInt(0, corners.length - 1)];
+  return empty[randomInt(0, empty.length - 1)];
+}
+
+function scheduleTicAi(delay = 420) {
+  if (ticTimer) clearTimeout(ticTimer);
+  ticTimer = setTimeout(() => {
+    ticTimer = null;
+    ticAiTurn();
+  }, delay);
+}
+
+function ticAiTurn() {
+  const game = state.games.ticTacToe;
+  if (!game || game.result || game.turn !== 'them') return;
+  const index = ticPickAiMove();
+  if (index === null) return;
+  game.board[index] = 'them';
+  const winner = ticWinner(game.board);
+  if (winner) {
+    game.result = winner;
+    if (winner === 'them') game.stats.lose += 1;
+    else if (winner === 'draw') game.stats.draw += 1;
+    game.turn = 'me';
+  } else {
+    game.turn = 'me';
+  }
+  persist();
+  if (ui.screen === 'games' && ui.gameTab === 'tic') renderGames();
+}
+
+/* Old Maid */
+
+function buildMaidDeck() {
+  const deck = [];
+  for (const rank of MAID_RANKS) {
+    if (rank === 'joker') deck.push({ id: uid('mc'), rank });
+    else {
+      deck.push({ id: uid('mc'), rank });
+      deck.push({ id: uid('mc'), rank });
+    }
+  }
+  return shuffle(deck);
+}
+
+function discardMaidPairs(hand) {
+  const groups = new Map();
+  for (const card of hand) {
+    if (card.rank === 'joker') continue;
+    if (!groups.has(card.rank)) groups.set(card.rank, []);
+    groups.get(card.rank).push(card);
+  }
+  for (const cards of groups.values()) {
+    while (cards.length >= 2) {
+      const a = cards.pop();
+      const b = cards.pop();
+      const indexA = hand.findIndex((card) => card.id === a.id);
+      if (indexA >= 0) hand.splice(indexA, 1);
+      const indexB = hand.findIndex((card) => card.id === b.id);
+      if (indexB >= 0) hand.splice(indexB, 1);
+    }
+  }
+}
+
+function startOldMaid() {
+  const deck = buildMaidDeck();
+  const player = deck.slice(0, 7).map((card) => ({ ...card }));
+  const ai = deck.slice(7).map((card) => ({ ...card }));
+  discardMaidPairs(player);
+  discardMaidPairs(ai);
+  const game = state.games.oldMaid;
+  game.player = player;
+  game.ai = ai;
+  game.turn = 'me';
+  game.result = null;
+  if (!player.length) {
+    game.result = 'me';
+    game.stats.win += 1;
+  } else if (!ai.length) {
+    game.result = 'them';
+    game.stats.lose += 1;
+  }
+  persist();
+}
+
+function ensureOldMaidStarted() {
+  const game = state.games.oldMaid;
+  if (game.result === null && !game.player.length && !game.ai.length) startOldMaid();
+}
+
+function maidRestart() {
+  if (maidTimer) {
+    clearTimeout(maidTimer);
+    maidTimer = null;
+  }
+  state.games.oldMaid.player = [];
+  state.games.oldMaid.ai = [];
+  state.games.oldMaid.result = null;
+  startOldMaid();
+  renderGames();
+}
+
+function maidStatusLabel() {
+  const game = state.games.oldMaid;
+  if (game.result === 'me') return '你赢了';
+  if (game.result === 'them') return '对方赢了';
+  return game.turn === 'them' ? '对方正在抽牌…' : '抽对方一张牌';
+}
+
+function maidPanelMarkup() {
+  const game = state.games.oldMaid;
+  const sortPlayer = [...game.player].sort((a, b) => MAID_RANKS.indexOf(a.rank) - MAID_RANKS.indexOf(b.rank));
+  return `
+    <div class="tic-head">
+      <span class="game-status">${maidStatusLabel()}</span>
+      <span class="game-stats">胜 ${game.stats.win} · 负 ${game.stats.lose}</span>
+    </div>
+    <div class="maid-table">
+      <div class="maid-side">
+        <div class="maid-side-head"><span>对方</span><span>${game.ai.length} 张</span></div>
+        <div class="maid-hand ai-hand">
+          ${game.ai.map((card, index) => `<button class="maid-card card-back" type="button" data-maid-draw="${index}" ${game.turn !== 'me' || game.result ? 'disabled' : ''} aria-label="抽牌"></button>`).join('')}
+        </div>
+      </div>
+      <div class="maid-side">
+        <div class="maid-side-head"><span>我</span><span>${game.player.length} 张</span></div>
+        <div class="maid-hand player-hand">
+          ${sortPlayer.map((card) => `<span class="maid-card ${card.rank === 'joker' ? 'is-joker' : ''}">${card.rank === 'joker' ? '鬼' : card.rank}</span>`).join('')}
+        </div>
+      </div>
+    </div>
+    <div class="game-actions">
+      <button class="button primary" type="button" data-maid-restart>重新开始</button>
+    </div>`;
+}
+
+function maidPlayerDraw(index) {
+  const game = state.games.oldMaid;
+  if (game.result || game.turn !== 'me') return;
+  const card = game.ai[index];
+  if (!card) return;
+  game.ai.splice(index, 1);
+  game.player.push(card);
+  discardMaidPairs(game.player);
+  if (!game.player.length) {
+    game.result = 'me';
+    game.stats.win += 1;
+  } else if (!game.ai.length) {
+    game.result = 'them';
+    game.stats.lose += 1;
+  } else {
+    game.turn = 'them';
+  }
+  persist();
+  renderGames();
+  if (!game.result && game.turn === 'them') scheduleMaidAi(560);
+}
+
+function scheduleMaidAi(delay = 560) {
+  if (maidTimer) clearTimeout(maidTimer);
+  maidTimer = setTimeout(() => {
+    maidTimer = null;
+    maidAiTurn();
+  }, delay);
+}
+
+function maidAiTurn() {
+  const game = state.games.oldMaid;
+  if (!game || game.result || game.turn !== 'them') return;
+  if (!game.player.length) {
+    if (!game.result) {
+      game.result = 'me';
+      game.stats.win += 1;
+      persist();
+      if (ui.screen === 'games' && ui.gameTab === 'maid') renderGames();
+    }
+    return;
+  }
+  const index = randomInt(0, game.player.length - 1);
+  const card = game.player.splice(index, 1)[0];
+  game.ai.push(card);
+  discardMaidPairs(game.ai);
+  if (!game.ai.length) {
+    game.result = 'them';
+    game.stats.lose += 1;
+  } else if (!game.player.length) {
+    game.result = 'me';
+    game.stats.win += 1;
+  } else {
+    game.turn = 'me';
+  }
+  persist();
+  if (ui.screen === 'games' && ui.gameTab === 'maid') renderGames();
+}
+
+/* UNO */
+
+function buildUnoDeck() {
+  const deck = [];
+  for (const color of UNO_COLORS) {
+    for (const value of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'skip', 'reverse', 'draw2']) {
+      deck.push({ id: uid('uc'), color, value });
+    }
+  }
+  for (let i = 0; i < 2; i += 1) {
+    deck.push({ id: uid('uc'), color: 'wild', value: 'wild' });
+    deck.push({ id: uid('uc'), color: 'wild', value: 'wild4' });
+  }
+  return shuffle(deck);
+}
+
+function startUno() {
+  const game = state.games.uno;
+  const deck = buildUnoDeck();
+  const player = [];
+  const ai = [];
+  for (let i = 0; i < 7; i += 1) {
+    player.push(deck.pop());
+    ai.push(deck.pop());
+  }
+  let topIndex = deck.findIndex((card) => card.color !== 'wild');
+  if (topIndex < 0) topIndex = 0;
+  const top = deck.splice(topIndex, 1)[0];
+  game.deck = deck;
+  game.discard = [top];
+  game.player = player;
+  game.ai = ai;
+  game.color = top.color === 'wild' ? 'red' : top.color;
+  game.turn = 'me';
+  game.result = null;
+  persist();
+}
+
+function ensureUnoStarted() {
+  const game = state.games.uno;
+  if (game.result === null && !game.player.length && !game.ai.length && !game.discard.length) startUno();
+}
+
+function unoRestart() {
+  if (unoTimer) {
+    clearTimeout(unoTimer);
+    unoTimer = null;
+  }
+  const game = state.games.uno;
+  game.player = [];
+  game.ai = [];
+  game.deck = [];
+  game.discard = [];
+  game.result = null;
+  startUno();
+  renderGames();
+}
+
+function unoCardLabel(card) {
+  if (!card) return '';
+  if (card.value === 'wild') return '万能';
+  if (card.value === 'wild4') return '+4';
+  return UNO_VALUE_LABELS[card.value] || card.value;
+}
+
+function unoCardMarkup(card, attrs = '', extraClass = '') {
+  return `<button class="uno-card color-${card.color}${extraClass}" type="button" ${attrs}>
+    <span class="uno-card-value">${escapeHTML(unoCardLabel(card))}</span>
+    <span class="uno-card-corner">${escapeHTML(unoCardLabel(card))}</span>
+  </button>`;
+}
+
+function unoStatusLabel() {
+  const game = state.games.uno;
+  if (game.result === 'me') return '你赢了';
+  if (game.result === 'them') return '对方赢了';
+  return game.turn === 'them' ? '对方正在想…' : '轮到你出牌';
+}
+
+function unoPanelMarkup() {
+  const game = state.games.uno;
+  const top = game.discard[game.discard.length - 1] || null;
+  return `
+    <div class="tic-head">
+      <span class="game-status">${unoStatusLabel()}</span>
+      <span class="game-stats">胜 ${game.stats.win} · 负 ${game.stats.lose}</span>
+    </div>
+    <div class="uno-table">
+      <div class="uno-side-head"><span>对方 · ${game.ai.length} 张</span><span class="uno-deck-count">牌堆 ${game.deck.length}</span></div>
+      <div class="uno-ai-hand">${game.ai.map((card) => `<span class="uno-back"></span>`).join('')}</div>
+      <div class="uno-center">
+        <div class="uno-pile">
+          <span class="uno-pile-label">牌堆</span>
+          <button class="uno-deck" type="button" data-uno-draw ${game.turn !== 'me' || game.result ? 'disabled' : ''} aria-label="抽牌"></button>
+        </div>
+        <div class="uno-pile">
+          <span class="uno-pile-label">当前颜色 · ${escapeHTML((UNO_COLOR_LABELS[game.color] || '红'))}</span>
+          ${top ? `<div class="uno-card color-${top.color} is-static"><span class="uno-card-value">${escapeHTML(unoCardLabel(top))}</span></div>` : ''}
+        </div>
+      </div>
+      <div class="uno-side-head"><span>我 · ${game.player.length} 张</span></div>
+      <div class="uno-player-hand">
+        ${game.player.map((card, index) => unoCardMarkup(card, `data-uno-play="${index}" ${game.turn !== 'me' || game.result ? 'disabled' : ''}${unoPlayable(card, top, game.color) ? '' : ' data-uno-disabled="true"'}`)).join('')}
+      </div>
+    </div>
+    <div class="game-actions">
+      <button class="button primary" type="button" data-uno-restart>重新开始</button>
+    </div>`;
+}
+
+function unoPlayable(card, top, activeColor) {
+  if (!card) return false;
+  if (card.color === 'wild') return true;
+  if (!top) return true;
+  return card.color === activeColor || card.value === top.value;
+}
+
+function unoFinish(game, result) {
+  if (game.result) return;
+  game.result = result;
+  if (result === 'me') game.stats.win += 1;
+  else game.stats.lose += 1;
+}
+
+function unoDrawCards(game, hand, count) {
+  const drawn = [];
+  for (let i = 0; i < count; i += 1) {
+    if (!game.deck.length) {
+      if (game.discard.length <= 1) break;
+      const top = game.discard.pop();
+      game.deck = shuffle(game.discard);
+      game.discard = [top];
+    }
+    const card = game.deck.pop();
+    if (!card) break;
+    hand.push(card);
+    drawn.push(card);
+  }
+  return drawn;
+}
+
+function unoApplyPlay(game, source, index, chosenColor = null) {
+  const hand = source === 'me' ? game.player : game.ai;
+  const card = hand[index];
+  if (!card) return false;
+  const top = game.discard[game.discard.length - 1] || null;
+  if (source === 'me' && !unoPlayable(card, top, game.color)) {
+    toast('这张牌现在不能出');
+    return false;
+  }
+  hand.splice(index, 1);
+  game.discard.push(card);
+  if (card.color === 'wild') {
+    const colors = Object.keys(UNO_COLOR_LABELS);
+    game.color = colors.includes(chosenColor) ? chosenColor : 'red';
+  } else {
+    game.color = card.color;
+  }
+  if (!hand.length) {
+    unoFinish(game, source === 'me' ? 'me' : 'them');
+    return true;
+  }
+  const other = source === 'me' ? game.ai : game.player;
+  if (card.value === 'draw2') {
+    unoDrawCards(game, other, 2);
+    game.turn = source;
+  } else if (card.value === 'wild4') {
+    unoDrawCards(game, other, 4);
+    game.turn = source;
+  } else if (card.value === 'skip' || card.value === 'reverse') {
+    game.turn = source;
+  } else {
+    game.turn = source === 'me' ? 'them' : 'me';
+  }
+  return true;
+}
+
+function openUnoColorPicker(index) {
+  openSheet({
+    title: '选择颜色',
+    body: `
+      <div class="uno-color-picker">
+        ${UNO_COLORS.map((color) => `<button class="uno-color-button color-${color}" type="button" data-uno-color="${color}">${UNO_COLOR_LABELS[color]}</button>`).join('')}
+      </div>`,
+    onMount(sheet) {
+      sheet.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-uno-color]');
+        if (!button) return;
+        closeModal();
+        playUnoPlayerCard(index, button.dataset.unoColor);
+      });
+    },
+  });
+}
+
+function playUnoPlayerCard(index, chosenColor = null) {
+  const game = state.games.uno;
+  if (game.result || game.turn !== 'me') return;
+  const card = game.player[index];
+  if (!card) return;
+  const top = game.discard[game.discard.length - 1] || null;
+  if (!unoPlayable(card, top, game.color)) {
+    toast('这张牌现在不能出');
+    return;
+  }
+  if (card.color === 'wild' && !chosenColor) {
+    openUnoColorPicker(index);
+    return;
+  }
+  unoApplyPlay(game, 'me', index, chosenColor);
+  persist();
+  renderGames();
+  if (!game.result && game.turn === 'them') scheduleUnoAi(620);
+}
+
+function drawUnoForPlayer() {
+  const game = state.games.uno;
+  if (game.result || game.turn !== 'me') return;
+  const drawn = unoDrawCards(game, game.player, 1);
+  const top = game.discard[game.discard.length - 1] || null;
+  if (!drawn.length) {
+    game.turn = 'them';
+    toast('牌堆没有牌了');
+  } else if (unoPlayable(drawn[0], top, game.color)) {
+    toast('抽到一张可以出的牌');
+  } else {
+    game.turn = 'them';
+  }
+  persist();
+  renderGames();
+  if (!game.result && game.turn === 'them') scheduleUnoAi(620);
+}
+
+function scheduleUnoAi(delay = 620) {
+  if (unoTimer) clearTimeout(unoTimer);
+  unoTimer = setTimeout(() => {
+    unoTimer = null;
+    unoAiTurn();
+  }, delay);
+}
+
+function unoPickAiColor(game) {
+  const counts = { red: 0, yellow: 0, green: 0, blue: 0 };
+  for (const card of game.ai) if (card && counts[card.color] !== undefined) counts[card.color] += 1;
+  let best = 'red';
+  for (const color of UNO_COLORS) if (counts[color] > counts[best]) best = color;
+  return best;
+}
+
+function unoPickAiCard(game) {
+  const top = game.discard[game.discard.length - 1] || null;
+  const candidates = [];
+  game.ai.forEach((card, index) => {
+    if (!unoPlayable(card, top, game.color)) return;
+    let weight = 0;
+    if (card.value === 'draw2' || card.value === 'wild4') weight = 4;
+    else if (card.value === 'skip' || card.value === 'reverse') weight = 3;
+    else if (card.value === 'wild') weight = 2;
+    else weight = 1;
+    candidates.push({ index, weight, value: Number(card.value) || 0 });
+  });
+  if (!candidates.length) return -1;
+  candidates.sort((a, b) => b.weight - a.weight || b.value - a.value);
+  return candidates[0].index;
+}
+
+function unoAiTurn() {
+  const game = state.games.uno;
+  if (!game || game.result || game.turn !== 'them') return;
+  let index = unoPickAiCard(game);
+  if (index < 0) {
+    const drawn = unoDrawCards(game, game.ai, 1);
+    const top = game.discard[game.discard.length - 1] || null;
+    if (drawn.length && unoPlayable(drawn[0], top, game.color)) {
+      index = game.ai.length - 1;
+    } else {
+      game.turn = 'me';
+      persist();
+      if (ui.screen === 'games' && ui.gameTab === 'uno') renderGames();
+      return;
+    }
+  }
+  const card = game.ai[index];
+  const chosenColor = card.color === 'wild' ? unoPickAiColor(game) : null;
+  unoApplyPlay(game, 'them', index, chosenColor);
+  persist();
+  if (ui.screen === 'games' && ui.gameTab === 'uno') renderGames();
+  if (!game.result && game.turn === 'them') scheduleUnoAi(640);
+}
+
+/* Game menu and bindings */
+
+function openGameMoreMenu() {
+  openActionSheet('游戏', [
+    { label: '管理抽签项', icon: 'card', run: openDrawManager },
+    { label: '导入抽签', icon: 'upload', run: importDrawsJson },
+    { label: '导出抽签', icon: 'download', run: exportDrawsJson },
+    { label: '清空抽签历史', icon: 'trash', run: clearDrawHistory },
+    { label: '重置游戏进度', icon: 'reset', danger: true, run: resetGameProgress },
+  ]);
+}
+
+async function resetGameProgress() {
+  const confirmed = await openConfirm({ title: '重置游戏进度', text: '抽签历史、对局与战绩将被清除，签项保留。', confirmText: '重置', danger: true });
+  if (!confirmed) return;
+  const draws = state.games.draws;
+  state.games = { ...defaultGamesState(), draws };
+  state.games.draws.history = [];
+  persist();
+  if (ui.screen === 'games') renderGames();
+  toast('已重置');
+}
+
+function bindGameInteractions() {
+  if (!els.gameBody) return;
+  els.gameMoreBtn.addEventListener('click', openGameMoreMenu);
+  els.gameBody.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-game-tab]');
+    if (tab) {
+      ui.gameTab = tab.dataset.gameTab;
+      renderGames();
+      return;
+    }
+    const drawCat = event.target.closest('[data-draw-category]');
+    if (drawCat) {
+      ui.drawCategory = drawCat.dataset.drawCategory;
+      renderGames();
+      return;
+    }
+    if (event.target.closest('[data-draw-now]')) {
+      drawRandomLot();
+      return;
+    }
+    if (event.target.closest('[data-draw-manage]')) {
+      openDrawManager();
+      return;
+    }
+    if (event.target.closest('[data-draw-history-clear]')) {
+      clearDrawHistory();
+      return;
+    }
+    const ticCell = event.target.closest('[data-tic-cell]');
+    if (ticCell) {
+      ticPlayerMove(Number(ticCell.dataset.ticCell));
+      return;
+    }
+    if (event.target.closest('[data-tic-restart]')) {
+      ticRestart();
+      return;
+    }
+    const maidDraw = event.target.closest('[data-maid-draw]');
+    if (maidDraw) {
+      maidPlayerDraw(Number(maidDraw.dataset.maidDraw));
+      return;
+    }
+    if (event.target.closest('[data-maid-restart]')) {
+      maidRestart();
+      return;
+    }
+    const unoPlay = event.target.closest('[data-uno-play]');
+    if (unoPlay) {
+      playUnoPlayerCard(Number(unoPlay.dataset.unoPlay));
+      return;
+    }
+    if (event.target.closest('[data-uno-draw]')) {
+      drawUnoForPlayer();
+      return;
+    }
+    if (event.target.closest('[data-uno-restart]')) {
+      unoRestart();
+    }
   });
 }
 
@@ -6586,6 +8916,8 @@ function runScheduledTicks() {
   tickRecordAuto();
   tickLetterTasks();
   tickLetterProactive();
+  tickRatings();
+  tickPersonaRotation();
 }
 
 function startScheduler() {
@@ -6606,6 +8938,7 @@ function applyAll() {
   if (ui.screen === 'records') renderRecords();
   if (ui.screen === 'letters') renderLetters();
   if (ui.screen === 'images') renderImages();
+  if (ui.screen === 'games') renderGames();
   if (ui.screen === 'profile') renderProfile();
   if (ui.screen === 'settings') renderSettings();
 }
@@ -6662,9 +8995,11 @@ async function init() {
   bindRecordInteractions();
   bindLetterInteractions();
   bindImageInteractions();
+  bindGameInteractions();
   startClock();
   scheduleProactive(false);
   scheduleLetterProactive(false);
+  schedulePersona(false);
   runScheduledTicks();
   startScheduler();
   autoResizeInput();
